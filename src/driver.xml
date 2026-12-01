@@ -7,7 +7,7 @@
   <model>Zidoo Movies (IP)</model>
   <created>12/01/2026 12:00 PM</created>
   <modified>12/01/2026 12:00 PM</modified>
-  <version>116</version>
+  <version>119</version>
   <control>lua_gen</control>
   <controlmethod>ip</controlmethod>
   <driver>DriverWorks</driver>
@@ -779,17 +779,6 @@
         <type>LIST</type>
         <default>ON</default>
         <items><item>ON</item><item>OFF</item></items>
-      </property>
-      <property>
-        <name>No-Details Devices</name>
-        <type>STRING</type>
-        <default></default>
-      </property>
-      <property>
-        <name>Navigators Seen</name>
-        <type>STRING</type>
-        <readonly>true</readonly>
-        <default></default>
       </property>
       <property>
         <name>Tab Order</name>

@@ -18,7 +18,7 @@
 
 JSON = require("module.json")
 
-DRIVER_VERSION = "1.8.0"
+DRIVER_VERSION = "1.9.1"
 DRIVER_FILENAME = "zidoo_movies"   -- must match the .c4z filename (icon namespace)
 
 MSP_PROXY = 5001
@@ -522,39 +522,15 @@ local function itemSubtitle(it)
   return head
 end
 
--- Per-navigator Details: "No-Details Devices" lists navigator IDs and/or
--- name fragments (e.g. "1234, Halo"). Matching navigators never see Details.
-local function navName(navId)
-  local id = tonumber(navId)
-  if not id then return "" end
-  local ok, name = pcall(function() return C4:GetDeviceDisplayName(id) end)
-  return (ok and type(name) == "string") and name or ""
+local function detailsEnabled()
+  return prop("Show Details Option", "ON") == "ON"
 end
 
-function NavigatorHidesDetails(navId)
-  local list = prop("No-Details Devices", "")
-  if list == "" or not navId then return false end
-  local idStr = tostring(navId)
-  local name = navName(navId):lower()
-  for entry in list:gmatch("[^,]+") do
-    entry = entry:gsub("^%s+", ""):gsub("%s+$", "")
-    if entry ~= "" then
-      if entry == idStr then return true end
-      if not entry:match("^%d+$") and name ~= "" and name:find(entry:lower(), 1, true) then return true end
-    end
-  end
-  return false
+local function tapShowsDetails()
+  return detailsEnabled() and prop("Movie Tap Action", "Play Movie") == "Show Details"
 end
 
-local function detailsEnabled(navId)
-  return prop("Show Details Option", "ON") == "ON" and not NavigatorHidesDetails(navId)
-end
-
-local function tapShowsDetails(navId)
-  return detailsEnabled(navId) and prop("Movie Tap Action", "Play Movie") == "Show Details"
-end
-
-local function toNavItem(it, navId)
+local function toNavItem(it)
   local playable = PLAYABLE[it.type]
   local expandable = EXPANDABLE[it.type]
   if expandable then
@@ -563,7 +539,7 @@ local function toNavItem(it, navId)
     if kind then sub = (sub ~= "" and (kind .. " · " .. sub) or kind) end
     local actions = { "SelectItem" }
     if playable then table.insert(actions, "PlayMovie") end
-    if detailsEnabled(navId) then table.insert(actions, "ViewDetails") end
+    if detailsEnabled() then table.insert(actions, "ViewDetails") end
     return {
       id = "c:" .. it.id,
       itemType = "folder",
@@ -575,14 +551,14 @@ local function toNavItem(it, navId)
       images = posterImages(it.artId),
     }
   end
-  local tapDetails = tapShowsDetails(navId)
+  local tapDetails = tapShowsDetails()
   return {
     id = tostring(it.id),
     itemType = playable and "movie" or "info",
     title = it.name,
     subtitle = itemSubtitle(it),
     default_action = playable and (tapDetails and "ViewDetails" or "PlayMovie") or nil,
-    actions_list = playable and (detailsEnabled(navId) and "PlayMovie ViewDetails" or "PlayMovie") or nil,
+    actions_list = playable and (detailsEnabled() and "PlayMovie ViewDetails" or "PlayMovie") or nil,
     images = posterImages(it.artId),
   }
 end
@@ -792,7 +768,7 @@ local function buildScreen(args, done)
         return
       end
       local nav = {}
-      for _, it in ipairs(list) do table.insert(nav, toNavItem(it, args._navId)) end
+      for _, it in ipairs(list) do table.insert(nav, toNavItem(it)) end
       done(listXml(pageOf(nav, args.start, args.count), #nav))
     end
 
@@ -925,7 +901,7 @@ local function buildSearch(args, done)
       return
     end
     local nav = {}
-    for _, it in ipairs(items) do table.insert(nav, toNavItem(it, args._navId)) end
+    for _, it in ipairs(items) do table.insert(nav, toNavItem(it)) end
     done(listXml(pageOf(nav, args.start, args.count), #nav))
   end)
 end
@@ -1451,14 +1427,50 @@ local function neverSleep()
   return mode ~= "Standby" and mode ~= "Power Off"   -- also covers the old "Do Nothing"
 end
 
+-- Stop playback and confirm it stopped. Checks the Zidoo's live status
+-- first (the polled state can be stale), then retries: MediaStop twice,
+-- then Back, which closes the Zidoo's player.
+local STOP_KEYS = { "Key.MediaStop", "Key.MediaStop", "Key.Back" }
+
+local function stopPlayback(done)
+  local attempt = 0
+  local function check()
+    Zidoo.get("ZidooVideoPlay/getPlayStatus", function(data, err)
+      local playing = false
+      if data and tonumber(data.status) == 200 and type(data.video) == "table" then
+        local st = tonumber(data.video.status)
+        playing = (st == 1 or st == 2)
+      elseif not data then
+        logDebug("Stop: Zidoo not answering (" .. tostring(err) .. ")")
+      end
+      if not playing then
+        if attempt > 0 then logInfo("Playback stopped") end
+        setPlayerState("stopped")
+        if done then done(true) end
+        return
+      end
+      attempt = attempt + 1
+      if attempt > #STOP_KEYS then
+        logInfo("Zidoo is still playing after " .. #STOP_KEYS .. " stop attempts")
+        if done then done(false) end
+        return
+      end
+      logInfo("Stopping playback (" .. STOP_KEYS[attempt] .. ", attempt " .. attempt .. ")")
+      Zidoo.sendKey(STOP_KEYS[attempt])
+      setTimer(3000, check)
+    end, { allowStatus = { [804] = true, [806] = true }, quiet = true })
+  end
+  check()
+end
+
 local function powerDown()
   local mode = prop("Power Off Mode", "Never (Wake Only)")
   local function power()
     if mode == "Standby" then Zidoo.sendKey("Key.PowerOn.Standby")
     elseif mode == "Power Off" then Zidoo.sendKey("Key.PowerOn.Poweroff") end
   end
-  if prop("Stop Playback When Room Turns Off", "OFF") == "ON" and player.state ~= "stopped" then
-    Zidoo.sendKey("Key.MediaStop", function() power() end)
+  if prop("Stop Playback When Room Turns Off", "OFF") == "ON" then
+    stopPlayback(function() power() end)
   else
     power()
   end
@@ -1467,11 +1479,10 @@ end
 -- Control4 sends OFF to the old source whenever a room switches sources,
 -- including between Zidoo Movies and Zidoo (two devices, one box). Wait for
 -- the room to settle, then sleep the Zidoo only if no room is using it.
+-- Control4 sends OFF to a source when its room turns off or switches to
+-- another source. Wait for the room to settle, then act only if no room is
+-- still watching the Zidoo.
 local function requestOff(source)
-  if launch or (now() - lastLaunchAt) < 60 then
-    logDebug("Ignoring OFF from " .. source .. " (library title starting)")
-    return
-  end
   if neverSleep() and prop("Stop Playback When Room Turns Off", "OFF") ~= "ON" then
     logDebug("OFF from " .. source .. " ignored (Power Off Mode: Never)")
     return
@@ -1479,16 +1490,19 @@ local function requestOff(source)
   offTimer = cancelTimer(offTimer)
   offTimer = setTimer(3000, function()
     offTimer = nil
-    if launch or (now() - lastLaunchAt) < 60 then return end
     local inUse, roomId = zidooInUse()
     if inUse then
       logDebug("Ignoring OFF from " .. source .. ": room " .. tostring(roomId) .. " is still on the Zidoo")
       return
     end
+    if launch then
+      logInfo("Room turned off while '" .. launch.title .. "' was starting; cancelling it")
+      clearLaunch()
+    end
     if neverSleep() then
-      logDebug("No room is using the Zidoo; leaving it on (Power Off Mode: Never)")
+      logInfo("Room off: stopping playback (Zidoo stays on)")
     else
-      logInfo("No room is using the Zidoo; putting it to sleep")
+      logInfo("No room is using the Zidoo; stopping playback and putting it to sleep")
     end
     powerDown()
   end)
@@ -1772,7 +1786,6 @@ end
 
 function Navigator:Browse(seq, args)
   local navId = self.navId
-  args._navId = navId
   buildScreen(args, function(xml) dataReceived(navId, seq, xml) end)
   return nil
 end
@@ -1787,7 +1800,7 @@ function Navigator:SelectItem(seq, args)
   if args.id == "retry" then return self:RetryLoad(seq, args) end
   if args.itemType == "folder" then return "<NextScreen>BrowseScreen</NextScreen>" end
   if args.itemType == "movie" then
-    if tapShowsDetails(self.navId) then
+    if tapShowsDetails() then
       return "<NextScreen>DetailsScreen</NextScreen>"
     end
     StartLibraryPlay(args.id, self.roomId, self.navId)
@@ -1826,7 +1839,7 @@ end
 Navigator.GetDashBoard = Navigator.GetDashboard
 
 function Navigator:ViewDetails(seq, args)
-  if not detailsEnabled(self.navId) then
+  if not detailsEnabled() then
     if args.itemType == "movie" then
       StartLibraryPlay(args.id, self.roomId, self.navId)
       return NowPlayingScreen()
@@ -1841,7 +1854,6 @@ end
 
 function Navigator:SearchResults(seq, args)
   local navId = self.navId
-  args._navId = navId
   buildSearch(args, function(xml) dataReceived(navId, seq, xml) end)
   return nil
 end
@@ -1934,15 +1946,6 @@ function ReceivedFromProxy(idBinding, strCommand, tParams)
   if not nav then
     nav = Navigator.new(navId)
     Navigators[navId] = nav
-    local name = navName(navId)
-    local text = tostring(navId) .. (name ~= "" and (" (" .. name .. ")") or "")
-    logInfo("Navigator " .. text .. " opened Zidoo Movies in room " .. tostring(tParams.ROOMID or "?"))
-    SeenNavigators = SeenNavigators or {}
-    SeenNavigators[tostring(navId)] = text
-    local all = {}
-    for _, t in pairs(SeenNavigators) do table.insert(all, t) end
-    table.sort(all)
-    updateProperty("Navigators Seen", table.concat(all, ", "))
   end
   nav.roomId = tonumber(tParams.ROOMID) or tonumber(tParams.ROOM_ID) or nav.roomId
   local seq = tParams.SEQ
