@@ -1,1 +1,72 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Zidoo Movies</title>
+<style>body{font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.45;max-width:760px}h2{margin-top:1.4em}code{background:#eee;padding:0 3px}td,th{border:1px solid #ccc;padding:3px 6px;vertical-align:top}table{border-collapse:collapse}</style>
+</head><body>
+<h1>Zidoo Movies</h1>
+<p>Browse the Zidoo poster wall (Zidoo Home Theater) from Control4 Navigators and Halo remotes, and start a movie with one tap. The room switches to the Zidoo, the TV/AVR power up, and the Zidoo starts playing the title.</p>
+<p>Uses the Zidoo's local HTTP API on port 9529. Tested against the API as used by the Zidoo Controller app and Home Assistant. Not affiliated with Zidoo or Snap One.</p>
 
+<h2>Devices</h2>
+<table>
+<tr><th>Device</th><th>Purpose</th></tr>
+<tr><td>Zidoo Movies</td><td>The movie browser (media service). Tabs: Movies, Recent, Continue, TV Shows, More.</td></tr>
+<tr><td>Zidoo</td><td>The Zidoo as a Watch source: remote D-pad, transport, number keys, colour keys (Program A-D).</td></tr>
+<tr><td>Zidoo Virtual Switcher</td><td>Hidden. Owns the HDMI output so the browser and the player share one TV/AVR input.</td></tr>
+</table>
+
+<h2>Setup</h2>
+<ol>
+<li>Give the Zidoo a fixed IP (DHCP reservation).</li>
+<li>Add <code>zidoo_movies.c4z</code>. Keep that filename - icons are looked up by it.</li>
+<li>Set <b>IP Address</b>. Leave <b>API Port</b> at 9529. Set <b>API Key (PSK)</b> only if your Zidoo requires one.</li>
+<li>Connections: bind <b>Zidoo Virtual Switcher - HDMI OUTPUT</b> to the TV or AVR input the Zidoo is plugged into. The internal connections autobind.</li>
+<li>Add the room's video endpoint as usual so <b>Zidoo</b> shows under Watch, then Refresh Navigators.</li>
+<li>Run the <b>Test Connection</b> action; <b>Zidoo Model</b> and <b>Connection Status</b> should fill in.</li>
+</ol>
+<p>Posters are loaded by each Navigator directly from the Zidoo, so touchscreens, phones and the Halo must be able to reach the Zidoo on port 9529.</p>
+<h2>Power</h2>
+<p>The Zidoo's power key over the API is a toggle, so the driver never sends it on ON. If the Zidoo answers on the network it is already awake and nothing is sent. If it doesn't answer, the driver wakes it with Wake-on-LAN. The <b>MAC Address (Wake On LAN)</b> property is filled in automatically the first time the driver reaches the Zidoo. Wake-on-LAN needs a wired Ethernet connection; it doesn't work over Wi-Fi.</p>
+<p>Switching a room between <b>Zidoo Movies</b> and <b>Zidoo</b> does not turn the box off. The driver waits a few seconds after an OFF and only puts the Zidoo to sleep when no room is using either device. The <b>Wake Zidoo (Wake On LAN)</b> action tests waking it.</p>
+
+<h2>Properties</h2>
+<table>
+<tr><td>Movie Tap Action</td><td>Play Movie, or Show Details first.</td></tr>
+<tr><td>Show Details Option</td><td>OFF removes Details everywhere (useful for the Halo); tapping a title always plays it.</td></tr>
+<tr><td>No-Details Devices</td><td>Hide Details on specific devices only (e.g. the Halo, whose Details page shows just the title and poster). Enter navigator IDs and/or part of a device name, comma separated, e.g. <code>Halo</code> or <code>1234, Theater Halo</code>. On those devices tapping a movie always plays it. <b>Navigators Seen</b> lists each device that has opened Zidoo Movies since the driver started, with its ID and name.</td></tr>
+<tr><td>Tab Order</td><td>Comma-separated list of tabs, in order: Movies, Recent, Continue, TV Shows, More. Leave a tab out to hide it. Takes effect the next time Zidoo Movies is opened.</td></tr>
+<tr><td>Show TV Shows Tab</td><td>OFF hides the TV Shows tab even if it is in Tab Order.</td></tr>
+<tr><td>More Tab Items</td><td>Which lists appear under More, in order: Favorites, Unwatched, Collections, 4K, Blu-ray, Kids, All Videos. Leave one out to hide it. Blank shows all of them; <code>none</code> hides the More tab entirely.</td></tr>
+<tr><td>Sort Movies By</td><td>Zidoo Order (as on the poster wall), Title, Year (Newest/Oldest First) or Rating. Applies to Movies and the More lists; Recent and Continue keep their own order.</td></tr>
+<tr><td>Movies Tab Shows</td><td>Movies Only (poster-wall movie filter) or All Videos. If the movie filter returns nothing on your firmware, the tab falls back to All Videos automatically.</td></tr>
+<tr><td>Poster Size</td><td>Small suits the Halo; Large suits big touchscreens.</td></tr>
+<tr><td>Turn Room On When Playing From Library</td><td>Select the Zidoo as the room's video source before playing.</td></tr>
+<tr><td>Play Delay After Room On</td><td>Seconds to wait when the room was off, so the projector/TV and AVR can power up before the movie starts.</td></tr>
+<tr><td>Play Delay After Source Change</td><td>Seconds to wait when the room was already on another source (only an input change). No wait at all if the room is already on the Zidoo.</td></tr>
+<tr><td>Library Play Timeout</td><td>How long to keep trying to reach the Zidoo if it is waking up. Only the read-only lookup is retried; the play request itself is sent once.</td></tr>
+<tr><td>After Selecting a Movie</td><td><b>Show Now Playing</b>: go to a Now Playing screen with the poster, progress bar and play/pause/stop/skip. <b>Stay on Posters</b>: stay where you are; the Zidoo shows in the app's now-playing bar, one tap away. <b>Room Home (Experimental)</b>: ask the app to go home - where that lands depends on the app version.</td></tr>
+<tr><td>Stop Current Movie Before Starting Another / Wait After Stop</td><td>If a movie is playing, stop it and wait this long before starting the new one.</td></tr>
+<tr><td>Library Cache</td><td>Minutes the poster-wall lists are cached. Use the Refresh Library action after adding movies.</td></tr>
+<tr><td>Status Poll</td><td>Seconds between playback status checks (drives the playback events).</td></tr>
+<tr><td>Power Off Mode</td><td><b>Never (Wake Only)</b> (default): the driver never puts the Zidoo to sleep or off. When a room turns on or a movie is picked, it checks whether the Zidoo answers and sends Wake-on-LAN only if it doesn't. <b>Standby</b> / <b>Power Off</b>: put the Zidoo to sleep or off when no room is using it.</td></tr>
+<tr><td>Stop Playback When Room Turns Off</td><td>Stop the movie when the room turns off (works in every Power Off Mode).</td></tr>
+</table>
+
+<h2>Collections and TV</h2>
+<p>Movie collections appear in the Movies tab and under More &gt; Collections, labelled "Collection". Open one to see its movies in release order; tap a movie to play it, or use Details on the collection.</p>
+
+<h2>Search</h2>
+<p>On phones, tablets and touchscreens, tap the search (magnifier) button in Zidoo Movies and type part of a title. Filters: All, Movies, TV Shows, Collections. The search runs on the Zidoo itself; if your firmware doesn't support search, the driver matches titles from the poster wall instead. Recent searches are kept (last 10); the <b>Clear Search History</b> action empties the list. Tap a result to play it, or open a show or collection to browse into it. The Halo has no keyboard, so search isn't available there.</p>
+
+<h2>Programming</h2>
+<p>Events: Movie Selected, Playback Started, Playback Paused, Playback Resumed, Playback Stopped. Example: when Playback Started, dim the theater lights; when Playback Paused or Stopped, raise them.</p>
+<p>Commands: <b>Play Library Item By ID</b> (poster-wall id, optional room id), <b>Send Zidoo Key</b> (e.g. <code>Key.Home</code> or a Control4 name like <code>MENU</code>).</p>
+
+<h2>Troubleshooting</h2>
+<ul>
+<li><b>Lists say "Couldn't reach the Zidoo"</b> - check the IP, that the Zidoo is awake, and that the controller can reach port 9529.</li>
+<li><b>Titles appear but no posters</b> - the Navigator can't reach the Zidoo on port 9529.</li>
+<li><b>Projector or TV doesn't turn on</b> - check that the room's Video Endpoint is the projector/TV, and that selecting <b>Zidoo</b> under Watch by itself turns it on. Library playback uses that same Watch path.</li>
+<li><b>Room turns on but nothing plays</b> - raise Play Delay After Room On; turn on Debug Mode and watch Lua output.</li>
+<li><b>Missing details text</b> - turn on Debug Mode, open Details, and the Lua output lists every field the Zidoo returned. Or run <b>Dump Library Sample To Lua Output</b>.</li>
+</ul>
+</body></html>
