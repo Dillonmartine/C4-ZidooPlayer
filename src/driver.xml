@@ -1,0 +1,924 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<devicedata>
+  <copyright>MIT License</copyright>
+  <creator>Open Source</creator>
+  <manufacturer>Zidoo</manufacturer>
+  <name>Zidoo Movies</name>
+  <model>Zidoo Movies (IP)</model>
+  <created>12/01/2026 12:00 PM</created>
+  <modified>12/01/2026 12:00 PM</modified>
+  <version>116</version>
+  <control>lua_gen</control>
+  <controlmethod>ip</controlmethod>
+  <driver>DriverWorks</driver>
+  <minimum_os_version>3.1.0</minimum_os_version>
+  <small image_source="c4z">icons/device_sm.png</small>
+  <large image_source="c4z">icons/device_lg.png</large>
+  <composer_categories>
+    <category>media_player</category>
+  </composer_categories>
+
+  <proxies qty="3">
+    <proxy proxybindingid="5001" name="Zidoo Movies" image_source="c4z" small_image="icons/device_sm.png" large_image="icons/device_lg.png">media_service</proxy>
+    <proxy proxybindingid="5002" name="Zidoo" image_source="c4z" small_image="icons/device_sm.png" large_image="icons/device_lg.png">media_player</proxy>
+    <proxy proxybindingid="5003" name="Zidoo Virtual Switcher" image_source="c4z" small_image="icons/device_sm.png" large_image="icons/device_lg.png">avswitch</proxy>
+  </proxies>
+
+  <capabilities>
+    <hide_in_list_nav>False</hide_in_list_nav>
+    <hide_in_media>True</hide_in_media>
+    <digital_audio_support>False</digital_audio_support>
+    <can_scan_media>False</can_scan_media>
+    <media_type>2</media_type>
+    <!-- Browsing selects nothing; picking a title switches the room to the
+         Zidoo player (a normal Watch source). Selecting the browser as a source
+         made Control4 treat it as audio-only and fight the player for the
+         shared HDMI path ("Media Interrupted"). -->
+    <ui_selects_device>False</ui_selects_device>
+    <list_nowplaying_non_c4>True</list_nowplaying_non_c4>
+    <has_discrete_input_select>False</has_discrete_input_select>
+
+    <navigator_display_option proxybindingid="5001">
+      <display_icons>
+        <Icon width="20" height="20">controller://driver/zidoo_movies/icons/device_20.png</Icon>
+        <Icon width="30" height="30">controller://driver/zidoo_movies/icons/device_30.png</Icon>
+        <Icon width="40" height="40">controller://driver/zidoo_movies/icons/device_40.png</Icon>
+        <Icon width="50" height="50">controller://driver/zidoo_movies/icons/device_50.png</Icon>
+        <Icon width="60" height="60">controller://driver/zidoo_movies/icons/device_60.png</Icon>
+        <Icon width="70" height="70">controller://driver/zidoo_movies/icons/device_70.png</Icon>
+        <Icon width="80" height="80">controller://driver/zidoo_movies/icons/device_80.png</Icon>
+        <Icon width="90" height="90">controller://driver/zidoo_movies/icons/device_90.png</Icon>
+        <Icon width="100" height="100">controller://driver/zidoo_movies/icons/device_100.png</Icon>
+        <Icon width="110" height="110">controller://driver/zidoo_movies/icons/device_110.png</Icon>
+        <Icon width="120" height="120">controller://driver/zidoo_movies/icons/device_120.png</Icon>
+        <Icon width="130" height="130">controller://driver/zidoo_movies/icons/device_130.png</Icon>
+        <Icon width="140" height="140">controller://driver/zidoo_movies/icons/device_140.png</Icon>
+        <Icon width="300" height="300">controller://driver/zidoo_movies/icons/device_300.png</Icon>
+      </display_icons>
+    </navigator_display_option>
+    <navigator_display_option proxybindingid="5002">
+      <display_icons>
+        <Icon width="20" height="20">controller://driver/zidoo_movies/icons/device_20.png</Icon>
+        <Icon width="30" height="30">controller://driver/zidoo_movies/icons/device_30.png</Icon>
+        <Icon width="40" height="40">controller://driver/zidoo_movies/icons/device_40.png</Icon>
+        <Icon width="50" height="50">controller://driver/zidoo_movies/icons/device_50.png</Icon>
+        <Icon width="60" height="60">controller://driver/zidoo_movies/icons/device_60.png</Icon>
+        <Icon width="70" height="70">controller://driver/zidoo_movies/icons/device_70.png</Icon>
+        <Icon width="80" height="80">controller://driver/zidoo_movies/icons/device_80.png</Icon>
+        <Icon width="90" height="90">controller://driver/zidoo_movies/icons/device_90.png</Icon>
+        <Icon width="100" height="100">controller://driver/zidoo_movies/icons/device_100.png</Icon>
+        <Icon width="110" height="110">controller://driver/zidoo_movies/icons/device_110.png</Icon>
+        <Icon width="120" height="120">controller://driver/zidoo_movies/icons/device_120.png</Icon>
+        <Icon width="130" height="130">controller://driver/zidoo_movies/icons/device_130.png</Icon>
+        <Icon width="140" height="140">controller://driver/zidoo_movies/icons/device_140.png</Icon>
+        <Icon width="300" height="300">controller://driver/zidoo_movies/icons/device_300.png</Icon>
+      </display_icons>
+    </navigator_display_option>
+
+    <transports>
+      <supported>PLAY, PAUSE, STOP, SKIP_FWD, SKIP_REV, SCAN_FWD, SCAN_REV, DPAD</supported>
+      <dashboard>
+        <buttons>
+          <button><id>SCAN_REV</id><name>SCAN_REV</name><command>SCAN_REV</command><type>PROXY</type></button>
+          <button><id>SKIP_REV</id><name>SKIP_REV</name><command>SKIP_REV</command><type>PROXY</type></button>
+          <button><id>PLAY</id><name>PLAY</name><command>PLAY</command><type>PROXY</type></button>
+          <button><id>PAUSE</id><name>PAUSE</name><command>PAUSE</command><type>PROXY</type></button>
+          <button><id>STOP</id><name>STOP</name><command>STOP</command><type>PROXY</type></button>
+          <button><id>SKIP_FWD</id><name>SKIP_FWD</name><command>SKIP_FWD</command><type>PROXY</type></button>
+          <button><id>SCAN_FWD</id><name>SCAN_FWD</name><command>SCAN_FWD</command><type>PROXY</type></button>
+        </buttons>
+        <default_large>SCAN_REV, SKIP_REV, PLAY, PAUSE, SKIP_FWD, SCAN_FWD</default_large>
+        <default_small>SKIP_REV, PLAY, PAUSE, SKIP_FWD</default_small>
+      </dashboard>
+      <button_bar>
+        <buttons>
+          <button><id>HOME</id><name>Home</name><command>GUIDE</command><type>PROXY</type></button>
+          <button><id>MENU</id><name>Menu</name><command>MENU</command><type>PROXY</type></button>
+          <button><id>INFO</id><name>Info</name><command>INFO</command><type>PROXY</type></button>
+        </buttons>
+        <default_buttons>HOME, MENU, INFO</default_buttons>
+      </button_bar>
+    </transports>
+
+    <UI xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" proxybindingid="5001">
+      <DeviceIcon>device</DeviceIcon>
+      <BrandingIcon>branding</BrandingIcon>
+
+      <Icons>
+        <IconGroup id="device">
+          <Icon width="70" height="70">controller://driver/zidoo_movies/icons/device_70.png</Icon>
+          <Icon width="140" height="140">controller://driver/zidoo_movies/icons/device_140.png</Icon>
+          <Icon width="300" height="300">controller://driver/zidoo_movies/icons/device_300.png</Icon>
+        </IconGroup>
+        <IconGroup id="branding">
+          <Icon width="70" height="70">controller://driver/zidoo_movies/icons/branding_70.png</Icon>
+          <Icon width="140" height="140">controller://driver/zidoo_movies/icons/branding_140.png</Icon>
+          <Icon width="300" height="300">controller://driver/zidoo_movies/icons/branding_300.png</Icon>
+        </IconGroup>
+        <IconGroup id="tab_movies">
+          <Icon width="70" height="70">controller://driver/zidoo_movies/icons/tab_movies_70.png</Icon>
+          <Icon width="140" height="140">controller://driver/zidoo_movies/icons/tab_movies_140.png</Icon>
+        </IconGroup>
+        <IconGroup id="tab_recent">
+          <Icon width="70" height="70">controller://driver/zidoo_movies/icons/tab_recent_70.png</Icon>
+          <Icon width="140" height="140">controller://driver/zidoo_movies/icons/tab_recent_140.png</Icon>
+        </IconGroup>
+        <IconGroup id="tab_continue">
+          <Icon width="70" height="70">controller://driver/zidoo_movies/icons/tab_continue_70.png</Icon>
+          <Icon width="140" height="140">controller://driver/zidoo_movies/icons/tab_continue_140.png</Icon>
+        </IconGroup>
+        <IconGroup id="tab_tv">
+          <Icon width="70" height="70">controller://driver/zidoo_movies/icons/tab_tv_70.png</Icon>
+          <Icon width="140" height="140">controller://driver/zidoo_movies/icons/tab_tv_140.png</Icon>
+        </IconGroup>
+        <IconGroup id="tab_more">
+          <Icon width="70" height="70">controller://driver/zidoo_movies/icons/tab_more_70.png</Icon>
+          <Icon width="140" height="140">controller://driver/zidoo_movies/icons/tab_more_140.png</Icon>
+        </IconGroup>
+        <IconGroup id="act_play">
+          <Icon width="70" height="70">controller://driver/zidoo_movies/icons/act_play_70.png</Icon>
+          <Icon width="140" height="140">controller://driver/zidoo_movies/icons/act_play_140.png</Icon>
+        </IconGroup>
+        <IconGroup id="act_info">
+          <Icon width="70" height="70">controller://driver/zidoo_movies/icons/act_info_70.png</Icon>
+          <Icon width="140" height="140">controller://driver/zidoo_movies/icons/act_info_140.png</Icon>
+        </IconGroup>
+      </Icons>
+
+      <Search>
+        <Filters>
+          <SearchFilter>
+            <Id>all</Id>
+            <Name>All</Name>
+            <ScreenId>SearchResultsScreen</ScreenId>
+          </SearchFilter>
+          <SearchFilter>
+            <Id>movie</Id>
+            <Name>Movies</Name>
+            <ScreenId>SearchResultsScreen</ScreenId>
+          </SearchFilter>
+          <SearchFilter>
+            <Id>tvshow</Id>
+            <Name>TV Shows</Name>
+            <ScreenId>SearchResultsScreen</ScreenId>
+          </SearchFilter>
+          <SearchFilter>
+            <Id>collection</Id>
+            <Name>Collections</Name>
+            <ScreenId>SearchResultsScreen</ScreenId>
+          </SearchFilter>
+        </Filters>
+        <History>
+          <DataCommand>
+            <Name>GetSearchHistory</Name>
+            <Type>PROTOCOL</Type>
+            <Params>
+              <Param><Name>filter</Name><Type>SEARCH_FILTER</Type></Param>
+            </Params>
+          </DataCommand>
+          <TextProperty>name</TextProperty>
+        </History>
+      </Search>
+
+      <Tabs>
+        <Command>
+          <Name>GetTabs</Name>
+          <Type>PROTOCOL</Type>
+        </Command>
+      </Tabs>
+
+      <Screens>
+        <Screen xsi:type="ListScreenType">
+          <Id>MoviesScreen</Id>
+          <DataCommand>
+            <Name>Browse</Name>
+            <Type>PROTOCOL</Type>
+            <Params>
+              <Param><Name>screenId</Name><Type>SYSTEM</Type><Value>screenId</Value></Param>
+              <Param><Name>tabId</Name><Type>SYSTEM</Type><Value>tabId</Value></Param>
+              <Param><Name>screenDepth</Name><Type>SYSTEM</Type><Value>screenDepth</Value></Param>
+              <Param><Name>id</Name><Type>FIRST_SELECTED</Type><Value>id</Value></Param>
+              <Param><Name>itemType</Name><Type>FIRST_SELECTED</Type><Value>itemType</Value></Param>
+              <Param><Name>start</Name><Type>DATA_OFFSET</Type></Param>
+              <Param><Name>count</Name><Type>DATA_COUNT</Type></Param>
+            </Params>
+          </DataCommand>
+          <RequiresRefresh>true</RequiresRefresh>
+          <PaginationStyle>OFFSET</PaginationStyle>
+          <List>
+            <ItemDefaultActionProperty>default_action</ItemDefaultActionProperty>
+            <ItemActionIdsProperty>actions_list</ItemActionIdsProperty>
+            <TitleProperty>title</TitleProperty>
+            <SubTitleProperty>subtitle</SubTitleProperty>
+            <ImageProperty>image_list</ImageProperty>
+            <IsLink><Property>isLink</Property><ValidValues><Value>true</Value></ValidValues></IsLink>
+            <IsHeader><Property>isHeader</Property><ValidValues><Value>true</Value></ValidValues></IsHeader>
+          </List>
+        </Screen>
+        <Screen xsi:type="ListScreenType">
+          <Id>RecentScreen</Id>
+          <DataCommand>
+            <Name>Browse</Name>
+            <Type>PROTOCOL</Type>
+            <Params>
+              <Param><Name>screenId</Name><Type>SYSTEM</Type><Value>screenId</Value></Param>
+              <Param><Name>tabId</Name><Type>SYSTEM</Type><Value>tabId</Value></Param>
+              <Param><Name>screenDepth</Name><Type>SYSTEM</Type><Value>screenDepth</Value></Param>
+              <Param><Name>id</Name><Type>FIRST_SELECTED</Type><Value>id</Value></Param>
+              <Param><Name>itemType</Name><Type>FIRST_SELECTED</Type><Value>itemType</Value></Param>
+              <Param><Name>start</Name><Type>DATA_OFFSET</Type></Param>
+              <Param><Name>count</Name><Type>DATA_COUNT</Type></Param>
+            </Params>
+          </DataCommand>
+          <RequiresRefresh>true</RequiresRefresh>
+          <PaginationStyle>OFFSET</PaginationStyle>
+          <List>
+            <ItemDefaultActionProperty>default_action</ItemDefaultActionProperty>
+            <ItemActionIdsProperty>actions_list</ItemActionIdsProperty>
+            <TitleProperty>title</TitleProperty>
+            <SubTitleProperty>subtitle</SubTitleProperty>
+            <ImageProperty>image_list</ImageProperty>
+            <IsLink><Property>isLink</Property><ValidValues><Value>true</Value></ValidValues></IsLink>
+            <IsHeader><Property>isHeader</Property><ValidValues><Value>true</Value></ValidValues></IsHeader>
+          </List>
+        </Screen>
+        <Screen xsi:type="ListScreenType">
+          <Id>ContinueScreen</Id>
+          <DataCommand>
+            <Name>Browse</Name>
+            <Type>PROTOCOL</Type>
+            <Params>
+              <Param><Name>screenId</Name><Type>SYSTEM</Type><Value>screenId</Value></Param>
+              <Param><Name>tabId</Name><Type>SYSTEM</Type><Value>tabId</Value></Param>
+              <Param><Name>screenDepth</Name><Type>SYSTEM</Type><Value>screenDepth</Value></Param>
+              <Param><Name>id</Name><Type>FIRST_SELECTED</Type><Value>id</Value></Param>
+              <Param><Name>itemType</Name><Type>FIRST_SELECTED</Type><Value>itemType</Value></Param>
+              <Param><Name>start</Name><Type>DATA_OFFSET</Type></Param>
+              <Param><Name>count</Name><Type>DATA_COUNT</Type></Param>
+            </Params>
+          </DataCommand>
+          <RequiresRefresh>true</RequiresRefresh>
+          <PaginationStyle>OFFSET</PaginationStyle>
+          <List>
+            <ItemDefaultActionProperty>default_action</ItemDefaultActionProperty>
+            <ItemActionIdsProperty>actions_list</ItemActionIdsProperty>
+            <TitleProperty>title</TitleProperty>
+            <SubTitleProperty>subtitle</SubTitleProperty>
+            <ImageProperty>image_list</ImageProperty>
+            <IsLink><Property>isLink</Property><ValidValues><Value>true</Value></ValidValues></IsLink>
+            <IsHeader><Property>isHeader</Property><ValidValues><Value>true</Value></ValidValues></IsHeader>
+          </List>
+        </Screen>
+        <Screen xsi:type="ListScreenType">
+          <Id>TvScreen</Id>
+          <DataCommand>
+            <Name>Browse</Name>
+            <Type>PROTOCOL</Type>
+            <Params>
+              <Param><Name>screenId</Name><Type>SYSTEM</Type><Value>screenId</Value></Param>
+              <Param><Name>tabId</Name><Type>SYSTEM</Type><Value>tabId</Value></Param>
+              <Param><Name>screenDepth</Name><Type>SYSTEM</Type><Value>screenDepth</Value></Param>
+              <Param><Name>id</Name><Type>FIRST_SELECTED</Type><Value>id</Value></Param>
+              <Param><Name>itemType</Name><Type>FIRST_SELECTED</Type><Value>itemType</Value></Param>
+              <Param><Name>start</Name><Type>DATA_OFFSET</Type></Param>
+              <Param><Name>count</Name><Type>DATA_COUNT</Type></Param>
+            </Params>
+          </DataCommand>
+          <RequiresRefresh>true</RequiresRefresh>
+          <PaginationStyle>OFFSET</PaginationStyle>
+          <List>
+            <ItemDefaultActionProperty>default_action</ItemDefaultActionProperty>
+            <ItemActionIdsProperty>actions_list</ItemActionIdsProperty>
+            <TitleProperty>title</TitleProperty>
+            <SubTitleProperty>subtitle</SubTitleProperty>
+            <ImageProperty>image_list</ImageProperty>
+            <IsLink><Property>isLink</Property><ValidValues><Value>true</Value></ValidValues></IsLink>
+            <IsHeader><Property>isHeader</Property><ValidValues><Value>true</Value></ValidValues></IsHeader>
+          </List>
+        </Screen>
+        <Screen xsi:type="ListScreenType">
+          <Id>MoreScreen</Id>
+          <DataCommand>
+            <Name>Browse</Name>
+            <Type>PROTOCOL</Type>
+            <Params>
+              <Param><Name>screenId</Name><Type>SYSTEM</Type><Value>screenId</Value></Param>
+              <Param><Name>tabId</Name><Type>SYSTEM</Type><Value>tabId</Value></Param>
+              <Param><Name>screenDepth</Name><Type>SYSTEM</Type><Value>screenDepth</Value></Param>
+              <Param><Name>id</Name><Type>FIRST_SELECTED</Type><Value>id</Value></Param>
+              <Param><Name>itemType</Name><Type>FIRST_SELECTED</Type><Value>itemType</Value></Param>
+              <Param><Name>start</Name><Type>DATA_OFFSET</Type></Param>
+              <Param><Name>count</Name><Type>DATA_COUNT</Type></Param>
+            </Params>
+          </DataCommand>
+          <RequiresRefresh>true</RequiresRefresh>
+          <PaginationStyle>OFFSET</PaginationStyle>
+          <List>
+            <ItemDefaultActionProperty>default_action</ItemDefaultActionProperty>
+            <ItemActionIdsProperty>actions_list</ItemActionIdsProperty>
+            <TitleProperty>title</TitleProperty>
+            <SubTitleProperty>subtitle</SubTitleProperty>
+            <ImageProperty>image_list</ImageProperty>
+            <IsLink><Property>isLink</Property><ValidValues><Value>true</Value></ValidValues></IsLink>
+            <IsHeader><Property>isHeader</Property><ValidValues><Value>true</Value></ValidValues></IsHeader>
+          </List>
+        </Screen>
+        <Screen xsi:type="ListScreenType">
+          <Id>BrowseScreen</Id>
+          <DataCommand>
+            <Name>Browse</Name>
+            <Type>PROTOCOL</Type>
+            <Params>
+              <Param><Name>screenId</Name><Type>SYSTEM</Type><Value>screenId</Value></Param>
+              <Param><Name>tabId</Name><Type>SYSTEM</Type><Value>tabId</Value></Param>
+              <Param><Name>screenDepth</Name><Type>SYSTEM</Type><Value>screenDepth</Value></Param>
+              <Param><Name>id</Name><Type>FIRST_SELECTED</Type><Value>id</Value></Param>
+              <Param><Name>itemType</Name><Type>FIRST_SELECTED</Type><Value>itemType</Value></Param>
+              <Param><Name>start</Name><Type>DATA_OFFSET</Type></Param>
+              <Param><Name>count</Name><Type>DATA_COUNT</Type></Param>
+            </Params>
+          </DataCommand>
+          <RequiresRefresh>true</RequiresRefresh>
+          <PaginationStyle>OFFSET</PaginationStyle>
+          <List>
+            <ItemDefaultActionProperty>default_action</ItemDefaultActionProperty>
+            <ItemActionIdsProperty>actions_list</ItemActionIdsProperty>
+            <TitleProperty>title</TitleProperty>
+            <SubTitleProperty>subtitle</SubTitleProperty>
+            <ImageProperty>image_list</ImageProperty>
+            <IsLink><Property>isLink</Property><ValidValues><Value>true</Value></ValidValues></IsLink>
+            <IsHeader><Property>isHeader</Property><ValidValues><Value>true</Value></ValidValues></IsHeader>
+          </List>
+        </Screen>
+        <Screen xsi:type="ListScreenType">
+          <Id>SearchResultsScreen</Id>
+          <DataCommand>
+            <Name>SearchResults</Name>
+            <Type>PROTOCOL</Type>
+            <Params>
+              <Param><Name>screenId</Name><Type>SYSTEM</Type><Value>screenId</Value></Param>
+              <Param><Name>tabId</Name><Type>SYSTEM</Type><Value>tabId</Value></Param>
+              <Param><Name>id</Name><Type>FIRST_SELECTED</Type><Value>id</Value></Param>
+              <Param><Name>itemType</Name><Type>FIRST_SELECTED</Type><Value>itemType</Value></Param>
+              <Param><Name>search</Name><Type>SEARCH</Type></Param>
+              <Param><Name>search_filter</Name><Type>SEARCH_FILTER</Type></Param>
+              <Param><Name>start</Name><Type>DATA_OFFSET</Type></Param>
+              <Param><Name>count</Name><Type>DATA_COUNT</Type></Param>
+            </Params>
+          </DataCommand>
+          <RequiresRefresh>true</RequiresRefresh>
+          <PaginationStyle>OFFSET</PaginationStyle>
+          <List>
+            <ItemDefaultActionProperty>default_action</ItemDefaultActionProperty>
+            <ItemActionIdsProperty>actions_list</ItemActionIdsProperty>
+            <TitleProperty>title</TitleProperty>
+            <SubTitleProperty>subtitle</SubTitleProperty>
+            <ImageProperty>image_list</ImageProperty>
+            <IsLink><Property>isLink</Property><ValidValues><Value>true</Value></ValidValues></IsLink>
+            <IsHeader><Property>isHeader</Property><ValidValues><Value>true</Value></ValidValues></IsHeader>
+          </List>
+        </Screen>
+        <Screen xsi:type="DetailScreenType">
+          <Id>DetailsScreen</Id>
+          <DataCommand>
+            <Name>GetDetails</Name>
+            <Type>PROTOCOL</Type>
+            <Params>
+              <Param><Name>screenId</Name><Type>SYSTEM</Type><Value>screenId</Value></Param>
+              <Param><Name>tabId</Name><Type>SYSTEM</Type><Value>tabId</Value></Param>
+              <Param><Name>id</Name><Type>FIRST_SELECTED</Type><Value>id</Value></Param>
+              <Param><Name>itemType</Name><Type>FIRST_SELECTED</Type><Value>itemType</Value></Param>
+            </Params>
+          </DataCommand>
+          <DefaultActionProperty>default_action</DefaultActionProperty>
+          <TitleProperty>title</TitleProperty>
+          <SubTitleProperty>subtitle</SubTitleProperty>
+          <ImageProperty>image</ImageProperty>
+          <AttributionImage>attribution_image</AttributionImage>
+          <YearProperty>release_date</YearProperty>
+          <RatingProperty>rating</RatingProperty>
+          <LengthProperty>duration</LengthProperty>
+          <Paragraph>
+            <HeaderTxt>Overview</HeaderTxt>
+            <ContentProperty>description</ContentProperty>
+          </Paragraph>
+        </Screen>
+      </Screens>
+
+      <NowPlaying>
+        <List>
+          <TitleProperty>title</TitleProperty>
+          <SubTitleProperty>subtitle</SubTitleProperty>
+          <ImageProperty>image_list</ImageProperty>
+          <IsHeader><Property>isHeader</Property><ValidValues><Value>true</Value></ValidValues></IsHeader>
+        </List>
+      </NowPlaying>
+
+      <Actions>
+        <Action>
+          <Id>SelectItem</Id>
+          <Name>Open</Name>
+          <Command>
+            <Name>SelectItem</Name>
+            <Type>PROTOCOL</Type>
+            <Params>
+              <Param><Name>screenId</Name><Type>SYSTEM</Type><Value>screenId</Value></Param>
+              <Param><Name>tabId</Name><Type>SYSTEM</Type><Value>tabId</Value></Param>
+              <Param><Name>id</Name><Type>FIRST_SELECTED</Type><Value>id</Value></Param>
+              <Param><Name>itemType</Name><Type>FIRST_SELECTED</Type><Value>itemType</Value></Param>
+            </Params>
+          </Command>
+        </Action>
+        <Action>
+          <Id>PlayMovie</Id>
+          <Name>Play</Name>
+          <IconId>act_play</IconId>
+          <Command>
+            <Name>PlayMovie</Name>
+            <Type>PROTOCOL</Type>
+            <Params>
+              <Param><Name>screenId</Name><Type>SYSTEM</Type><Value>screenId</Value></Param>
+              <Param><Name>tabId</Name><Type>SYSTEM</Type><Value>tabId</Value></Param>
+              <Param><Name>id</Name><Type>FIRST_SELECTED</Type><Value>id</Value></Param>
+              <Param><Name>itemType</Name><Type>FIRST_SELECTED</Type><Value>itemType</Value></Param>
+            </Params>
+          </Command>
+        </Action>
+        <Action>
+          <Id>ViewDetails</Id>
+          <Name>Details</Name>
+          <IconId>act_info</IconId>
+          <Command>
+            <Name>ViewDetails</Name>
+            <Type>PROTOCOL</Type>
+            <Params>
+              <Param><Name>screenId</Name><Type>SYSTEM</Type><Value>screenId</Value></Param>
+              <Param><Name>tabId</Name><Type>SYSTEM</Type><Value>tabId</Value></Param>
+              <Param><Name>id</Name><Type>FIRST_SELECTED</Type><Value>id</Value></Param>
+              <Param><Name>itemType</Name><Type>FIRST_SELECTED</Type><Value>itemType</Value></Param>
+            </Params>
+          </Command>
+        </Action>
+        <Action>
+          <Id>RetryLoad</Id>
+          <Name>Try Again</Name>
+          <Command>
+            <Name>RetryLoad</Name>
+            <Type>PROTOCOL</Type>
+            <Params>
+              <Param><Name>screenId</Name><Type>SYSTEM</Type><Value>screenId</Value></Param>
+              <Param><Name>tabId</Name><Type>SYSTEM</Type><Value>tabId</Value></Param>
+              <Param><Name>id</Name><Type>FIRST_SELECTED</Type><Value>id</Value></Param>
+              <Param><Name>itemType</Name><Type>FIRST_SELECTED</Type><Value>itemType</Value></Param>
+            </Params>
+          </Command>
+        </Action>
+      </Actions>
+      <Dashboard>
+        <Transport>
+          <Id>Play</Id>
+          <ButtonType>PLAY</ButtonType>
+          <ReleaseCommand>
+            <Name>PLAY</Name>
+            <Type>PROTOCOL</Type>
+          </ReleaseCommand>
+        </Transport>
+        <Transport>
+          <Id>Pause</Id>
+          <ButtonType>PAUSE</ButtonType>
+          <ReleaseCommand>
+            <Name>PAUSE</Name>
+            <Type>PROTOCOL</Type>
+          </ReleaseCommand>
+        </Transport>
+        <Transport>
+          <Id>Stop</Id>
+          <ButtonType>STOP</ButtonType>
+          <ReleaseCommand>
+            <Name>STOP</Name>
+            <Type>PROTOCOL</Type>
+          </ReleaseCommand>
+        </Transport>
+        <Transport>
+          <Id>SkipRev</Id>
+          <ButtonType>SKIP_REV</ButtonType>
+          <ReleaseCommand>
+            <Name>SKIP_REV</Name>
+            <Type>PROTOCOL</Type>
+          </ReleaseCommand>
+        </Transport>
+        <Transport>
+          <Id>SkipFwd</Id>
+          <ButtonType>SKIP_FWD</ButtonType>
+          <ReleaseCommand>
+            <Name>SKIP_FWD</Name>
+            <Type>PROTOCOL</Type>
+          </ReleaseCommand>
+        </Transport>
+      </Dashboard>
+    </UI>
+  </capabilities>
+
+  <connections>
+    <!-- 5001 media_service: Navigator movie browser -->
+    <connection>
+      <id>5001</id>
+      <facing>6</facing>
+      <type>2</type>
+      <connectionname>Zidoo Movies</connectionname>
+      <consumer>False</consumer>
+      <audiosource>False</audiosource>
+      <videosource>False</videosource>
+      <linelevel>False</linelevel>
+      <classes><class><classname>MediaService</classname></class></classes>
+    </connection>
+    <connection proxybindingid="5001">
+      <id>1</id>
+      <facing>6</facing>
+      <type>1</type>
+      <connectionname>Movie Library</connectionname>
+      <consumer>False</consumer>
+      <audiosource>False</audiosource>
+      <videosource>False</videosource>
+      <linelevel>False</linelevel>
+      <hidden>True</hidden>
+      <idautobind>62001</idautobind>
+      <classes><class><classname>LINK_ZIDOO_MOVIES</classname><autobind>True</autobind></class></classes>
+    </connection>
+    <connection proxybindingid="5001">
+      <id>2001</id>
+      <type>5</type>
+      <connectionname>Movie Library</connectionname>
+      <consumer>False</consumer>
+      <linelevel>False</linelevel>
+      <hidden>True</hidden>
+      <idautobind>62002</idautobind>
+      <classes><class><classname>RF_ZIDOO_MOVIES</classname><autobind>True</autobind></class></classes>
+    </connection>
+    <!-- 5002 media_player: the Zidoo as a Watch source -->
+    <connection>
+      <id>5002</id>
+      <type>2</type>
+      <connectionname>MEDIA_PLAYER</connectionname>
+      <consumer>False</consumer>
+      <linelevel>False</linelevel>
+      <classes><class><classname>MEDIA_PLAYER</classname></class></classes>
+    </connection>
+    <connection proxybindingid="5002">
+      <id>4001</id>
+      <facing>6</facing>
+      <type>6</type>
+      <connectionname>Zidoo Audio to Virtual Switcher</connectionname>
+      <consumer>False</consumer>
+      <audiosource>True</audiosource>
+      <videosource>False</videosource>
+      <linelevel>True</linelevel>
+      <idautobind>62003</idautobind>
+      <classes><class><classname>STEREO</classname><autobind>True</autobind></class><class><classname>DIGITAL_OPTICAL</classname><autobind>True</autobind></class><class><classname>DIGITAL_COAX</classname><autobind>True</autobind></class><class><classname>MULTI_STEREO</classname><autobind>True</autobind></class></classes>
+    </connection>
+    <connection proxybindingid="5002">
+      <id>2002</id>
+      <facing>6</facing>
+      <type>6</type>
+      <connectionname>Zidoo Video to Virtual Switcher</connectionname>
+      <consumer>False</consumer>
+      <audiosource>False</audiosource>
+      <videosource>True</videosource>
+      <linelevel>True</linelevel>
+      <idautobind>62004</idautobind>
+      <classes><class><classname>HDMI</classname><autobind>True</autobind></class><class><classname>COMPONENT</classname><autobind>True</autobind></class><class><classname>COMPOSITE</classname><autobind>True</autobind></class></classes>
+    </connection>
+    <!-- 5003 avswitch: hidden virtual switcher, owns the real outputs -->
+    <connection>
+      <id>5003</id>
+      <type>2</type>
+      <connectionname>AVSWITCH</connectionname>
+      <consumer>False</consumer>
+      <linelevel>True</linelevel>
+      <classes><class><classname>AVSWITCH</classname></class></classes>
+    </connection>
+    <connection proxybindingid="5003">
+      <id>3001</id>
+      <type>6</type>
+      <connectionname>Audio from Zidoo</connectionname>
+      <consumer>True</consumer>
+      <audiosource>False</audiosource>
+      <videosource>False</videosource>
+      <linelevel>True</linelevel>
+      <idautobind>62003</idautobind>
+      <classes><class><classname>STEREO</classname><autobind>True</autobind></class><class><classname>DIGITAL_OPTICAL</classname><autobind>True</autobind></class><class><classname>DIGITAL_COAX</classname><autobind>True</autobind></class><class><classname>MULTI_STEREO</classname><autobind>True</autobind></class></classes>
+    </connection>
+    <connection proxybindingid="5003">
+      <id>1001</id>
+      <type>6</type>
+      <connectionname>Video from Zidoo</connectionname>
+      <consumer>True</consumer>
+      <audiosource>False</audiosource>
+      <videosource>False</videosource>
+      <linelevel>True</linelevel>
+      <idautobind>62004</idautobind>
+      <classes><class><classname>HDMI</classname><autobind>True</autobind></class><class><classname>COMPONENT</classname><autobind>True</autobind></class><class><classname>COMPOSITE</classname><autobind>True</autobind></class></classes>
+    </connection>
+    <connection proxybindingid="5003">
+      <id>201</id>
+      <facing>6</facing>
+      <type>1</type>
+      <connectionname>Movie Library</connectionname>
+      <consumer>True</consumer>
+      <audiosource>False</audiosource>
+      <videosource>False</videosource>
+      <linelevel>False</linelevel>
+      <hidden>True</hidden>
+      <idautobind>62001</idautobind>
+      <classes><class><classname>LINK_ZIDOO_MOVIES</classname><autobind>True</autobind></class></classes>
+    </connection>
+    <connection proxybindingid="5003">
+      <id>3101</id>
+      <type>6</type>
+      <connectionname>Movie Library</connectionname>
+      <consumer>True</consumer>
+      <linelevel>False</linelevel>
+      <hidden>True</hidden>
+      <idautobind>62002</idautobind>
+      <classes><class><classname>RF_ZIDOO_MOVIES</classname><autobind>True</autobind></class></classes>
+    </connection>
+    <!-- Bind HDMI OUTPUT to the TV/AVR input the Zidoo is plugged into. -->
+    <connection proxybindingid="5003">
+      <id>4000</id>
+      <type>6</type>
+      <connectionname>Audio OUTPUT</connectionname>
+      <consumer>False</consumer>
+      <audiosource>True</audiosource>
+      <videosource>False</videosource>
+      <linelevel>True</linelevel>
+      <classes><class><classname>STEREO</classname></class><class><classname>DIGITAL_OPTICAL</classname></class><class><classname>DIGITAL_COAX</classname></class></classes>
+    </connection>
+    <connection proxybindingid="5003">
+      <id>7000</id>
+      <type>7</type>
+      <connectionname>Room Selection - OUTPUT</connectionname>
+      <consumer>False</consumer>
+      <audiosource>True</audiosource>
+      <videosource>True</videosource>
+      <linelevel>True</linelevel>
+      <classes><class><classname>AUDIO_SELECTION</classname></class><class><classname>AUDIO_VOLUME</classname></class><class><classname>VIDEO_SELECTION</classname></class></classes>
+    </connection>
+    <connection proxybindingid="5003">
+      <id>2000</id>
+      <type>5</type>
+      <connectionname>HDMI OUTPUT</connectionname>
+      <consumer>False</consumer>
+      <audiosource>False</audiosource>
+      <videosource>True</videosource>
+      <linelevel>True</linelevel>
+      <classes><class><classname>HDMI</classname></class><class><classname>COMPONENT</classname></class><class><classname>COMPOSITE</classname></class></classes>
+    </connection>
+  </connections>
+
+  <config>
+    <script file="driver.lua"/>
+    <documentation file="www/documentation.html"/>
+
+    <actions>
+      <action><name>Test Connection</name><command>TestConnection</command></action>
+      <action><name>Refresh Library</name><command>RefreshLibrary</command></action>
+      <action><name>Dump Library Sample To Lua Output</name><command>DumpSample</command></action>
+      <action><name>Clear Search History</name><command>ClearSearchHistory</command></action>
+      <action><name>Wake Zidoo (Wake On LAN)</name><command>WakeZidoo</command></action>
+    </actions>
+
+    <commands>
+      <command>
+        <name>Play Library Item By ID</name>
+        <description>Play Zidoo library item NAME</description>
+        <params>
+          <param><name>ID</name><type>STRING</type></param>
+          <param><name>ROOM_ID</name><type>STRING</type></param>
+        </params>
+      </command>
+      <command>
+        <name>Send Zidoo Key</name>
+        <description>Send key NAME to the Zidoo</description>
+        <params>
+          <param><name>KEY</name><type>STRING</type></param>
+        </params>
+      </command>
+    </commands>
+
+    <events>
+      <event><id>1</id><name>Movie Selected</name><description>A title was picked from a Navigator or Halo</description></event>
+      <event><id>2</id><name>Playback Started</name><description>The Zidoo started playing video</description></event>
+      <event><id>3</id><name>Playback Paused</name><description>Video was paused</description></event>
+      <event><id>4</id><name>Playback Resumed</name><description>Video resumed after a pause</description></event>
+      <event><id>5</id><name>Playback Stopped</name><description>Video stopped or ended</description></event>
+    </events>
+
+    <properties>
+      <property>
+        <name>Driver Version</name>
+        <type>STRING</type>
+        <readonly>true</readonly>
+        <default></default>
+      </property>
+      <property>
+        <name>Connection Status</name>
+        <type>STRING</type>
+        <readonly>true</readonly>
+        <default>Not configured</default>
+      </property>
+      <property>
+        <name>Zidoo Model</name>
+        <type>STRING</type>
+        <readonly>true</readonly>
+        <default></default>
+      </property>
+      <property>
+        <name>Library Status</name>
+        <type>STRING</type>
+        <readonly>true</readonly>
+        <default>Not loaded</default>
+      </property>
+      <property>
+        <name>Player State</name>
+        <type>STRING</type>
+        <readonly>true</readonly>
+        <default>Unknown</default>
+      </property>
+      <property>
+        <name>Now Playing</name>
+        <type>STRING</type>
+        <readonly>true</readonly>
+        <default></default>
+      </property>
+      <property>
+        <name>IP Address</name>
+        <type>STRING</type>
+        <default></default>
+      </property>
+      <property>
+        <name>API Port</name>
+        <type>RANGED_INTEGER</type>
+        <minimum>1</minimum>
+        <maximum>65535</maximum>
+        <default>9529</default>
+      </property>
+      <property>
+        <name>API Key (PSK)</name>
+        <type>STRING</type>
+        <password>true</password>
+        <default></default>
+      </property>
+      <property>
+        <name>Movie Tap Action</name>
+        <type>LIST</type>
+        <default>Play Movie</default>
+        <items><item>Play Movie</item><item>Show Details</item></items>
+      </property>
+      <property>
+        <name>Show Details Option</name>
+        <type>LIST</type>
+        <default>ON</default>
+        <items><item>ON</item><item>OFF</item></items>
+      </property>
+      <property>
+        <name>No-Details Devices</name>
+        <type>STRING</type>
+        <default></default>
+      </property>
+      <property>
+        <name>Navigators Seen</name>
+        <type>STRING</type>
+        <readonly>true</readonly>
+        <default></default>
+      </property>
+      <property>
+        <name>Tab Order</name>
+        <type>STRING</type>
+        <default>Movies, Recent, Continue, TV Shows, More</default>
+      </property>
+      <property>
+        <name>Show TV Shows Tab</name>
+        <type>LIST</type>
+        <default>ON</default>
+        <items><item>ON</item><item>OFF</item></items>
+      </property>
+      <property>
+        <name>More Tab Items</name>
+        <type>STRING</type>
+        <default>Favorites, Unwatched, Collections, 4K, Blu-ray, Kids, All Videos</default>
+      </property>
+      <property>
+        <name>Sort Movies By</name>
+        <type>LIST</type>
+        <default>Zidoo Order</default>
+        <items><item>Zidoo Order</item><item>Title</item><item>Year (Newest First)</item><item>Year (Oldest First)</item><item>Rating</item></items>
+      </property>
+      <property>
+        <name>Movies Tab Shows</name>
+        <type>LIST</type>
+        <default>Movies Only</default>
+        <items><item>Movies Only</item><item>All Videos</item></items>
+      </property>
+      <property>
+        <name>Poster Size</name>
+        <type>LIST</type>
+        <default>Small (Halo)</default>
+        <items><item>Small (Halo)</item><item>Large</item></items>
+      </property>
+      <property>
+        <name>Turn Room On When Playing From Library</name>
+        <type>LIST</type>
+        <default>ON</default>
+        <items><item>ON</item><item>OFF</item></items>
+      </property>
+      <property>
+        <name>Play Delay After Room On (seconds)</name>
+        <type>RANGED_INTEGER</type>
+        <minimum>0</minimum>
+        <maximum>30</maximum>
+        <default>4</default>
+      </property>
+      <property>
+        <name>Play Delay After Source Change (seconds)</name>
+        <type>RANGED_INTEGER</type>
+        <minimum>0</minimum>
+        <maximum>30</maximum>
+        <default>1</default>
+      </property>
+      <property>
+        <name>Library Play Timeout (seconds)</name>
+        <type>RANGED_INTEGER</type>
+        <minimum>10</minimum>
+        <maximum>300</maximum>
+        <default>90</default>
+      </property>
+      <property>
+        <name>After Selecting a Movie</name>
+        <type>LIST</type>
+        <default>Show Now Playing</default>
+        <items><item>Show Now Playing</item><item>Stay on Posters</item><item>Room Home (Experimental)</item></items>
+      </property>
+      <property>
+        <name>Stop Current Movie Before Starting Another</name>
+        <type>LIST</type>
+        <default>ON</default>
+        <items><item>ON</item><item>OFF</item></items>
+      </property>
+      <property>
+        <name>Wait After Stop (seconds)</name>
+        <type>RANGED_INTEGER</type>
+        <minimum>1</minimum>
+        <maximum>15</maximum>
+        <default>3</default>
+      </property>
+      <property>
+        <name>Library Cache (minutes)</name>
+        <type>RANGED_INTEGER</type>
+        <minimum>0</minimum>
+        <maximum>1440</maximum>
+        <default>10</default>
+      </property>
+      <property>
+        <name>Status Poll (seconds)</name>
+        <type>RANGED_INTEGER</type>
+        <minimum>2</minimum>
+        <maximum>60</maximum>
+        <default>5</default>
+      </property>
+      <property>
+        <name>MAC Address (Wake On LAN)</name>
+        <type>STRING</type>
+        <default></default>
+      </property>
+      <property>
+        <name>Wake On LAN Broadcast</name>
+        <type>STRING</type>
+        <default>255.255.255.255</default>
+      </property>
+      <property>
+        <name>Power Off Mode</name>
+        <type>LIST</type>
+        <default>Never (Wake Only)</default>
+        <items><item>Never (Wake Only)</item><item>Standby</item><item>Power Off</item></items>
+      </property>
+      <property>
+        <name>Stop Playback When Room Turns Off</name>
+        <type>LIST</type>
+        <default>OFF</default>
+        <items><item>OFF</item><item>ON</item></items>
+      </property>
+      <property>
+        <name>Hide Virtual Switcher</name>
+        <type>LIST</type>
+        <default>ON</default>
+        <items><item>ON</item><item>OFF</item></items>
+      </property>
+      <property>
+        <name>Debug Mode</name>
+        <type>LIST</type>
+        <default>OFF</default>
+        <items><item>OFF</item><item>ON</item></items>
+      </property>
+    </properties>
+  </config>
+</devicedata>
