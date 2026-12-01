@@ -1,0 +1,975 @@
+"""Run the Zidoo driver in Lua 5.1 (lupa) against a stubbed Control4 API and a
+fake Zidoo HTTP API. Stub adapted from HomelabEngineer/Kodi-Control4-Driver (MIT)."""
+import json
+import os
+import re
+import sys
+import xml.etree.ElementTree as ET
+from urllib.parse import urlparse, parse_qs
+
+from lupa import lua51
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+SRC = os.path.join(ROOT, "src")
+
+STUB = r"""
+local py = ...
+CLOCK_MS = 0
+local timers, timerSeq = {}, 0
+os.time = function(t) if t then return 0 end return math.floor(CLOCK_MS / 1000) + 1800000000 end
+local Timer = {} Timer.__index = Timer
+function Timer:Cancel() self.cancelled = true return nil end
+function C4TEST_advance(ms)
+  local target = CLOCK_MS + ms
+  while true do
+    local best
+    for _, t in ipairs(timers) do
+      if not t.cancelled and t.due <= target and (best == nil or t.due < best.due or (t.due == best.due and t.seq < best.seq)) then best = t end
+    end
+    if not best then break end
+    CLOCK_MS = math.max(CLOCK_MS, best.due)
+    if best.rep then best.due = best.due + best.ms else best.cancelled = true end
+    local ok, err = pcall(best.fn, best)
+    if not ok then py.error("timer error: " .. tostring(err)) end
+  end
+  CLOCK_MS = target
+end
+C4 = {}
+function C4:SetTimer(ms, fn, rep)
+  timerSeq = timerSeq + 1
+  local t = setmetatable({ due = CLOCK_MS + ms, ms = ms, fn = fn, rep = rep and true or false, seq = timerSeq }, Timer)
+  table.insert(timers, t) return t
+end
+function C4:UpdateProperty(name, value) Properties[name] = value; py.property(name, tostring(value)) end
+function C4:SendToProxy(binding, cmd, params, kind) py.to_proxy(binding, cmd, params) end
+function C4:SendToDevice(id, cmd, params) py.to_device(id, cmd, params) end
+function C4:GetDeviceID() return 1001 end
+function C4:GetBoundConsumerDevices(dev, binding) return py.bound(binding) end
+function C4:FireEvent(name) py.event(name) end
+function C4:JsonDecode(s) return py.json_decode(s) end
+function C4:ParseXml(s) return py.parse_xml(s) end
+function C4:urlSetTimeout(s) end
+function C4:urlGet(url, headers, flag, cb) py.url_get(url, headers, cb) end
+function C4:GetDevicesByC4iName(n) return py.rooms() end
+function C4:GetDeviceDisplayName(id) return py.dev_name(id) end
+function C4:GetDeviceVariable(dev, var) return py.room_var(dev, var) end
+function C4:CreateNetworkConnection(b, addr, kind) py.net("create", addr) end
+function C4:NetConnect(b, port, kind) py.net("connect", port); OnConnectionStatusChanged(b, port, "ONLINE") end
+function C4:NetDisconnect(b, port, kind) py.net("disconnect", port); OnConnectionStatusChanged(b, port, "OFFLINE") end
+function C4:SendToNetwork(b, port, data) py.net("send", (data:gsub(".", function(c) return string.format("%02x", c:byte()) end))) end
+print = function(...)
+  local t = {}
+  for i = 1, select("#", ...) do t[#t + 1] = tostring(select(i, ...)) end
+  py.log(table.concat(t, " "))
+end
+"""
+
+PLAYER_PROXY, SWITCH_PROXY, MSP_PROXY_DEV = 1011, 1012, 1013
+
+
+def make_library(n_movies=120):
+    movies = [{"id": i, "name": f"Movie {i:03d} & <Friends>", "type": 1, "aggregationId": 0,
+               "releaseDate": f"{1990 + i % 30}-05-01", "voteAverage": round((i % 90) / 10, 1)}
+              for i in range(1, n_movies + 1)]
+    shows = [{"id": 5000 + s, "name": f"Show {s}", "type": 2} for s in range(1, 4)]
+    return movies, shows
+
+
+class Fake:
+    def __init__(self, movie_filter_works=True):
+        self.movies, self.shows = make_library()
+        self.movie_filter_works = movie_filter_works
+        self.online = True
+        self.requests = []
+        self.queue = []
+        self.play_state = None  # None | 1 playing | 2 paused
+        self.search_works = True
+        self.asleep = False
+        self.play_fails = False
+        self.collection = {"id": 7001, "name": "Alien Collection", "type": 3}
+        self.collection_members = [
+            {"id": 901, "name": "Aliens", "type": 1, "releaseDate": "1986-07-18"},
+            {"id": 902, "name": "Alien: Romulus", "type": 1, "releaseDate": "2024-08-16"},
+            {"id": 900, "name": "Alien", "type": 1, "releaseDate": "1979-05-25"},
+        ]
+        self.played = []
+
+    def handle(self, url):
+        u = urlparse(url)
+        if self.asleep:
+            return None
+        q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        path = u.path.lstrip("/")
+        self.requests.append((path, q))
+        if path == "ZidooControlCenter/getModel":
+            return {"status": 200, "model": "Z9X Pro", "firmware": "6.4.42", "net_mac": "80:0a:80:12:34:56"}
+        if path == "ZidooPoster/v2/getAggregations":
+            t = int(q["type"])
+            if t == 12:
+                return {"status": 200, "data": (self.movies + [self.collection]) if self.movie_filter_works else []}
+            if t == 3:
+                return {"status": 200, "data": [self.collection]}
+            if t == 0:
+                return {"status": 200, "array": self.movies + self.shows}
+            if t == 4:
+                return {"status": 200, "data": self.shows}
+            if t == 9:
+                return {"status": 200, "data": self.movies[:5]}
+            return {"status": 200, "data": []}
+        if path == "ZidooPoster/v2/searchAggregation":
+            if not self.search_works:
+                return {"status": 404}
+            ql, t = q["q"].lower(), int(q["type"])
+            mv = [{"aggregation": m} for m in self.movies if ql in m["name"].lower()]
+            tv = [{"aggregation": x} for x in self.shows if ql in x["name"].lower()]
+            out = {"status": 200, "key": q["q"]}
+            if t in (0, 1):
+                out["movies"] = mv
+            if t in (0, 2):
+                out["tvs"] = tv
+            return out
+        if path == "ZidooPoster/getCollection":
+            i = int(q["id"])
+            if i == 7001:
+                return {"status": 200, "type": 3, "name": "Alien Collection", "data": self.collection_members}
+            if 5000 < i < 6000:  # show -> seasons
+                return {"status": 200, "type": 2, "name": "Show",
+                        "data": [{"id": i * 10 + s, "name": f"Season {s}", "type": 4} for s in (1, 2)]}
+            if i > 50000:  # season -> episodes via getDetail
+                return {"status": 200, "type": 4, "data": []}
+            return {"status": 200, "type": 1, "data": [{"id": i + 1, "type": 0, "aggregationId": i + 70000, "name": "file"}]}
+        if path == "ZidooPoster/v2/getDetail":
+            i = int(q["id"])
+            if i == 900:
+                return {"status": 200, "data": {"info": {"title": "Alien", "introduction": "In space no one can hear you scream.",
+                        "first": {"year": "1979"}, "vote_average": "8.5", "duration": 7020000,
+                        "genreList": ["Horror", "Sci-Fi"], "director": "Ridley Scott",
+                        "actors": [{"name": "Sigourney Weaver"}, {"name": "Tom Skerritt"}]}}}
+            if i == 7001:
+                return {"status": 200, "aggregation": {"name": "Alien Collection", "overview": "Four films."}}
+            if i > 50000:
+                return {"aggregations": [
+                    {"id": i * 10 + e, "name": f"Ep {e}", "type": 5,
+                     "aggregation": {"episodeNumber": e, "seasonNumber": i % 10}} for e in (3, 1, 2)]}
+            return {"aggregation": {"name": f"Movie {i:03d}", "overview": "A plot.", "tagLine": "Tag!",
+                                    "releaseDate": "2001-01-01", "voteAverage": 7.5,
+                                    "genres": [{"name": "Drama"}, {"name": "Action"}]}}
+        if path == "ZidooPoster/PlayVideo":
+            self.played.append(int(q["id"]))
+            if self.play_fails:
+                return {"status": 500}
+            self.play_state = 1
+            return {"status": 200}
+        if path == "ZidooVideoPlay/getPlayStatus":
+            if self.play_state is None:
+                return {"status": 806}
+            return {"status": 200, "video": {"status": self.play_state, "title": "Movie 007"}}
+        if path == "ZidooVideoPlay/changeStatus":
+            self.play_state = 1 if q["status"] == "1" else 2
+            return {"status": 200}
+        if path == "ZidooControlCenter/RemoteControl/sendkey":
+            if q["key"] == "Key.MediaStop":
+                self.play_state = None
+            return {"status": 200}
+        return {"status": 404}
+
+
+class Harness:
+    def __init__(self, props=None, fake=None):
+        self.fake = fake or Fake()
+        self.props_log, self.proxy, self.events, self.logs, self.devices = {}, [], [], [], []
+        self.room_current = {}
+        self.lua = lua51.LuaRuntime(unpack_returned_tuples=True)
+        lua = self.lua
+        lua.execute('package.path = "%s/?.lua;" .. package.path' % SRC)
+        p = {
+            "IP Address": "10.0.0.60", "API Port": "9529", "API Key (PSK)": "", "Movie Tap Action": "Play Movie",
+            "Movies Tab Shows": "Movies Only", "Poster Size": "Small (Halo)",
+            "Turn Room On When Playing From Library": "ON", "Play Delay After Room On (seconds)": "4", "Play Delay After Source Change (seconds)": "1",
+            "Library Play Timeout (seconds)": "30", "Library Cache (minutes)": "10", "Status Poll (seconds)": "5",
+            "Power Off Mode": "Standby", "Stop Playback When Room Turns Off": "OFF",
+            "Hide Virtual Switcher": "ON", "Debug Mode": "ON",
+        }
+        p.update(props or {})
+        t = lua.table()
+        for k, v in p.items():
+            t[k] = v
+        lua.globals().Properties = t
+        lua.eval("function(...) " + STUB + " end")(self._hooks())
+        with open(os.path.join(SRC, "driver.lua"), encoding="utf-8") as f:
+            lua.execute(f.read())
+
+    def to_lua(self, o):
+        if isinstance(o, dict):
+            t = self.lua.table()
+            for k, v in o.items():
+                t[k] = self.to_lua(v)
+            return t
+        if isinstance(o, list):
+            t = self.lua.table()
+            for i, v in enumerate(o, 1):
+                t[i] = self.to_lua(v)
+            return t
+        return o
+
+    @staticmethod
+    def to_py(t):
+        if t is None or isinstance(t, (str, int, float, bool)):
+            return t
+        try:
+            return {k: Harness.to_py(v) for k, v in t.items()}
+        except AttributeError:
+            return t
+
+    def _hooks(self):
+        h = self.lua.table()
+        me = self
+
+        def err(s):
+            raise RuntimeError(s)
+
+        def log(s):
+            me.logs.append(s)
+            if os.environ.get("VERBOSE"):
+                print("  lua:", s)
+
+        def url_get(url, headers, cb):
+            me.last_headers = Harness.to_py(headers)
+            me.fake.queue.append((url, cb))
+
+        h.log = log
+        h.error = err
+        h.property = lambda k, v: me.props_log.__setitem__(k, v)
+        h.to_proxy = lambda b, c, p: me.proxy.append((b, c, Harness.to_py(p)))
+        h.to_device = lambda d, c, p: me.devices.append((d, c, Harness.to_py(p)))
+        h.bound = lambda b: me.to_lua({5001: {MSP_PROXY_DEV: "Zidoo Movies"}, 5002: {PLAYER_PROXY: "Zidoo"}, 5003: {SWITCH_PROXY: "Switch"}}.get(b, {}))
+        h.event = lambda n: me.events.append(n)
+        h.json_decode = lambda s: me.to_lua(json.loads(s))
+        h.parse_xml = lambda s: me._parse_xml(s)
+        h.url_get = url_get
+        h.rooms = lambda: me.to_lua({33: "Theater", 34: "Living"})
+        h.dev_name = lambda i: {2001: "Theater Halo", 2002: "Living Room iPhone"}.get(int(i), "")
+        h.room_var = lambda d, v: str(me.room_current.get(d, ""))
+        me.net = []
+        h.net = lambda kind, v: me.net.append((kind, v))
+        return h
+
+    def _parse_xml(self, s):
+        root = ET.fromstring(s)
+        nodes = [{"Name": c.tag, "Attributes": dict(c.attrib), "Value": c.text or ""} for c in root]
+        return self.to_lua({"Name": root.tag, "ChildNodes": nodes})
+
+    def pump(self):
+        n = 0
+        while self.fake.queue:
+            url, cb = self.fake.queue.pop(0)
+            n += 1
+            resp = None if not self.fake.online else self.fake.handle(url)
+            if resp is None:
+                cb(1, "", 0, self.lua.table(), "Connection refused")
+                continue
+            cb(1, json.dumps(resp), 200, self.lua.table(), "")
+        return n
+
+    def advance(self, ms):
+        done = 0
+        while done < ms:
+            d = min(100, ms - done)
+            self.lua.globals().C4TEST_advance(d)
+            self.pump()
+            done += d
+
+    def call(self, fn, *args):
+        return self.lua.globals()[fn](*[self.to_lua(a) if isinstance(a, (dict, list)) else a for a in args])
+
+    def start(self):
+        self.call("OnDriverInit")
+        self.call("OnDriverLateInit")
+        self.pump()
+
+    def nav(self, command, seq, args=None, room=33, nav_id="nav-1"):
+        x = "<args>" + "".join(f'<arg name="{k}">{v}</arg>' for k, v in (args or {}).items()) + "</args>"
+        self.call("ReceivedFromProxy", 5001, command, {"NAVID": nav_id, "SEQ": str(seq), "ROOMID": str(room), "ARGS": x})
+        for _ in range(6):
+            self.pump()
+        for b, c, p in reversed(self.proxy):
+            if c == "DATA_RECEIVED" and str(p.get("SEQ")) == str(seq):
+                return p
+        return None
+
+    def keys(self):
+        return [q["key"] for path, q in self.fake.requests if path.endswith("sendkey")]
+
+
+def parse_list(data):
+    root = ET.fromstring(data)
+    assert root.tag == "List", data[:200]
+    items = []
+    for it in root.findall("item"):
+        d = {c.tag: c.text for c in it if c.tag != "image_list"}
+        d["images"] = [i.text for i in it.findall("image_list")]
+        items.append(d)
+    return int(root.get("length")), items
+
+
+TESTS = []
+
+
+def test(fn):
+    TESTS.append(fn)
+    return fn
+
+
+@test
+def connects_and_reports_model():
+    h = Harness()
+    h.start()
+    assert h.props_log.get("Zidoo Model") == "Z9X Pro (6.4.42)", h.props_log
+    assert h.props_log.get("Connection Status") == "Online"
+    assert h.props_log.get("Driver Version") == "1.8.0"
+    # switcher hidden in both rooms
+    hides = [d for d in h.devices if d[1] == "SET_DEVICE_HIDDEN_STATE"]
+    assert len(hides) == 2 and hides[0][2]["DEVICE_ID"] == SWITCH_PROXY
+
+
+@test
+def movies_tab_pages_with_posters():
+    h = Harness()
+    h.start()
+    p = h.nav("Browse", 1, {"screenId": "MoviesScreen", "tabId": "Movies", "start": 0, "count": 50})
+    total, items = parse_list(p["DATA"])
+    assert total == 121 and len(items) == 50
+    assert items[0]["title"] == "Movie 001 & <Friends>"
+    assert items[0]["itemType"] == "movie" and items[0]["default_action"] == "PlayMovie"
+    assert items[0]["images"][0] == "http://10.0.0.60:9529/ZidooPoster/v2/getPoster?id=1&w=200&h=300"
+    assert "★" in items[0]["subtitle"] and "1991" in items[0]["subtitle"]
+    p = h.nav("Browse", 2, {"screenId": "MoviesScreen", "start": 100, "count": 50})
+    total, items = parse_list(p["DATA"])
+    assert total == 121 and len(items) == 21
+    # second page served from cache: only one aggregations request
+    aggs = [r for r in h.fake.requests if r[0].endswith("getAggregations")]
+    assert len(aggs) == 1, aggs
+
+
+@test
+def movie_filter_falls_back_to_all():
+    h = Harness(fake=Fake(movie_filter_works=False))
+    h.start()
+    total, items = parse_list(h.nav("Browse", 1, {"screenId": "MoviesScreen", "start": 0, "count": 500})["DATA"])
+    assert total == 123
+    assert items[-1]["itemType"] == "folder" and items[-1]["isLink"] == "true"
+
+
+@test
+def tv_drilldown_to_sorted_episodes():
+    h = Harness()
+    h.start()
+    _, shows = parse_list(h.nav("Browse", 1, {"screenId": "TvScreen", "tabId": "TV", "start": 0, "count": 50})["DATA"])
+    assert shows[0]["id"] == "c:5001" and shows[0]["itemType"] == "folder"
+    assert h.nav("SelectItem", 2, {"id": "c:5001", "itemType": "folder"})["DATA"] == "<NextScreen>BrowseScreen</NextScreen>"
+    _, seasons = parse_list(h.nav("Browse", 3, {"screenId": "BrowseScreen", "id": "c:5001", "start": 0, "count": 50})["DATA"])
+    assert [s["title"] for s in seasons] == ["Season 1", "Season 2"]
+    _, eps = parse_list(h.nav("Browse", 4, {"screenId": "BrowseScreen", "id": seasons[0]["id"], "start": 0, "count": 50})["DATA"])
+    assert [e["title"] for e in eps] == ["Ep 1", "Ep 2", "Ep 3"], eps
+    assert eps[0]["itemType"] == "movie" and eps[0]["subtitle"].startswith("S01E01")
+
+
+@test
+def details_screen():
+    h = Harness()
+    h.start()
+    h.nav("Browse", 1, {"screenId": "MoviesScreen", "start": 0, "count": 10})
+    d = h.nav("GetDetails", 2, {"id": "7", "itemType": "movie"})["DATA"]
+    root = ET.fromstring(d)
+    assert root.findtext("title") == "Movie 007"
+    assert root.findtext("subtitle") == "Drama, Action"
+    assert root.findtext("release_date") == "2001"
+    assert "Tag!" in root.findtext("description") and "A plot." in root.findtext("description")
+    assert root.findtext("image").endswith("getPoster?id=7&w=400&h=600")
+
+
+@test
+def play_selects_room_then_plays_resolved_video():
+    h = Harness()
+    h.start()
+    h.nav("Browse", 1, {"screenId": "MoviesScreen", "start": 0, "count": 10})
+    assert h.nav("PlayMovie", 2, {"id": "7", "itemType": "movie"})["DATA"] == "<NextScreen>#nowplaying</NextScreen>"
+    sel = [d for d in h.devices if d[1] == "SELECT_VIDEO_DEVICE"]
+    assert sel == [(33, "SELECT_VIDEO_DEVICE", {"deviceid": PLAYER_PROXY})], sel
+    assert "Movie Selected" in h.events
+    h.advance(3000)
+    assert h.fake.played == []          # still waiting for the TV/AVR to settle
+    h.advance(1500)
+    assert h.fake.played == [70007], h.fake.played
+    h.advance(6000)
+    assert "Playback Started" in h.events
+    assert h.props_log["Now Playing"] == "Movie 007"
+
+
+@test
+def play_skips_delay_when_room_already_on_zidoo():
+    h = Harness()
+    h.start()
+    h.room_current[33] = PLAYER_PROXY
+    h.nav("PlayMovie", 1, {"id": "9", "itemType": "movie"})
+    h.advance(500)
+    assert h.fake.played == [70009]
+    assert not [d for d in h.devices if d[1] == "SELECT_VIDEO_DEVICE"]
+
+
+@test
+def play_retries_until_zidoo_wakes():
+    h = Harness()
+    h.start()
+    h.fake.online = False
+    h.nav("PlayMovie", 1, {"id": "9", "itemType": "movie"})
+    h.advance(10000)
+    assert h.fake.played == []
+    h.fake.online = True
+    h.advance(4000)
+    assert h.fake.played == [70009]
+    assert [k for k, v in h.net if k == "send"] and "Key.PowerOn" not in h.keys()
+
+
+@test
+def play_gives_up_and_notifies():
+    h = Harness()
+    h.start()
+    h.fake.online = False
+    h.nav("PlayMovie", 1, {"id": "9", "itemType": "movie"})
+    h.advance(40000)
+    notes = [p for b, c, p in h.proxy if c == "SEND_EVENT"]
+    assert notes and "start item 9" in notes[-1]["EVTARGS"]
+    h.fake.online = True
+    h.advance(10000)
+    assert h.fake.played == []
+
+
+@test
+def remote_keys_and_hold_repeat():
+    h = Harness()
+    h.start()
+    for cmd in ("UP", "ENTER", "CANCEL", "MENU", "NUMBER_5", "PROGRAM_A", "GUIDE"):
+        h.call("ReceivedFromProxy", 5002, cmd, {})
+    h.pump()
+    assert h.keys() == ["Key.Up", "Key.Ok", "Key.Back", "Key.Menu", "Key.Number_5", "Key.UserDefine_A", "Key.Home"]
+    h.fake.requests.clear()
+    h.call("ReceivedFromProxy", 5002, "START_DOWN", {})
+    h.advance(1000)
+    h.call("ReceivedFromProxy", 5002, "STOP_DOWN", {})
+    n = len(h.keys())
+    h.advance(1000)
+    assert n >= 4 and len(h.keys()) == n and set(h.keys()) == {"Key.Down"}
+
+
+@test
+def room_buttons_on_movie_service_reach_zidoo():
+    h = Harness()
+    h.start()
+    h.call("ReceivedFromProxy", 5001, "LEFT", {"ROOM_ID": "33"})
+    h.call("ReceivedFromProxy", 5001, "DEVICE_SELECTED", {"ROOM_ID": "33"})
+    h.pump()
+    assert h.keys() == ["Key.Left"]
+
+
+@test
+def pause_resume_events_via_status():
+    h = Harness()
+    h.start()
+    h.fake.play_state = 1
+    h.advance(6000)
+    assert h.props_log["Player State"] == "playing"
+    h.call("ReceivedFromProxy", 5002, "PAUSE", {})
+    h.advance(2000)
+    assert h.fake.play_state == 2 and h.props_log["Player State"] == "paused"
+    h.call("ReceivedFromProxy", 5002, "PAUSE", {})  # toggles back
+    h.advance(2000)
+    h.call("ReceivedFromProxy", 5002, "STOP", {})
+    h.advance(6000)
+    assert h.events[-3:] == ["Playback Paused", "Playback Resumed", "Playback Stopped"], h.events
+
+
+@test
+def off_puts_zidoo_in_standby_when_room_is_off():
+    h = Harness()
+    h.start()
+    h.call("ReceivedFromProxy", 5002, "OFF", {})
+    h.advance(1000)
+    assert h.keys() == []
+    h.advance(3000)
+    assert h.keys() == ["Key.PowerOn.Standby"]
+
+
+@test
+def switch_acknowledges_input():
+    h = Harness()
+    h.start()
+    h.call("ReceivedFromProxy", 5003, "SET_INPUT", {"INPUT": "1001", "OUTPUT": "2000"})
+    cmds = [c for b, c, p in h.proxy if b == 5003]
+    assert cmds == ["INPUT_CHANGED", "INPUT_OUTPUT_CHANGED"]
+
+
+@test
+def unreachable_shows_retry_item():
+    h = Harness()
+    h.start()
+    h.fake.online = False
+    total, items = parse_list(h.nav("Browse", 1, {"screenId": "MoviesScreen", "start": 0, "count": 50})["DATA"])
+    assert items[0]["isHeader"] == "true" and items[1]["id"] == "retry"
+    h.fake.online = True
+    assert h.nav("SelectItem", 2, {"id": "retry", "itemType": "action"})["DATA"] == "<RefreshScreen>true</RefreshScreen>"
+    total, items = parse_list(h.nav("Browse", 3, {"screenId": "MoviesScreen", "start": 0, "count": 50})["DATA"])
+    assert total == 121
+
+
+@test
+def more_tab_links():
+    h = Harness()
+    h.start()
+    total, items = parse_list(h.nav("Browse", 1, {"screenId": "MoreScreen", "start": 0, "count": 50})["DATA"])
+    assert [i["id"] for i in items][:3] == ["f:favorite", "f:unwatched", "f:collections"]
+    total, items = parse_list(h.nav("Browse", 2, {"screenId": "BrowseScreen", "id": "f:all", "start": 0, "count": 5})["DATA"])
+    assert total == 123
+
+
+@test
+def programming_commands():
+    h = Harness()
+    h.start()
+    h.call("ExecuteCommand", "Send Zidoo Key", {"KEY": "MENU"})
+    h.call("ExecuteCommand", "Send Zidoo Key", {"KEY": "Key.Home"})
+    h.pump()
+    assert h.keys() == ["Key.Menu", "Key.Home"]
+    h.call("ExecuteCommand", "Play Library Item By ID", {"ID": "12", "ROOM_ID": ""})
+    h.advance(1000)
+    assert h.fake.played == [70012]
+    h.call("ExecuteCommand", "LUA_ACTION", {"ACTION": "DumpSample"})
+    h.pump()
+    h.pump()
+    assert any("getAggregations sample" in l for l in h.logs)
+
+
+@test
+def psk_header_sent():
+    h = Harness(props={"API Key (PSK)": "abc"})
+    h.start()
+    assert h.last_headers.get("X-Auth-PSK") == "abc", h.last_headers
+
+
+@test
+def search_uses_zidoo_api_with_filters():
+    h = Harness()
+    h.start()
+    total, items = parse_list(h.nav("SearchResults", 1, {"search": "movie 01", "search_filter": "movie", "start": 0, "count": 5})["DATA"])
+    assert total == 10 and len(items) == 5, (total, len(items))   # Movie 010-019
+    assert items[0]["title"].startswith("Movie 010") and items[0]["itemType"] == "movie"
+    req = [r for r in h.fake.requests if r[0].endswith("searchAggregation")][-1][1]
+    assert req["q"] == "movie 01" and req["type"] == "1"
+    # second page from cache, no new request
+    n = len(h.fake.requests)
+    total, items = parse_list(h.nav("SearchResults", 2, {"search": "movie 01", "search_filter": "movie", "start": 5, "count": 5})["DATA"])
+    assert len(items) == 5 and len(h.fake.requests) == n
+    total, items = parse_list(h.nav("SearchResults", 3, {"search": "show", "search_filter": "all", "start": 0, "count": 50})["DATA"])
+    assert total == 3 and items[0]["itemType"] == "folder" and items[0]["id"] == "c:5001"
+    # results drill down like any folder
+    _, seasons = parse_list(h.nav("Browse", 4, {"screenId": "BrowseScreen", "id": "c:5001", "start": 0, "count": 50})["DATA"])
+    assert seasons[0]["title"] == "Season 1"
+
+
+@test
+def search_falls_back_to_local_titles():
+    f = Fake()
+    f.search_works = False
+    h = Harness(fake=f)
+    h.start()
+    total, items = parse_list(h.nav("SearchResults", 1, {"search": "SHOW 2", "search_filter": "tvshow", "start": 0, "count": 50})["DATA"])
+    assert total == 1 and items[0]["title"] == "Show 2"
+    total, items = parse_list(h.nav("SearchResults", 2, {"search": "show 2", "search_filter": "movie", "start": 0, "count": 50})["DATA"])
+    assert items[0]["isHeader"] == "true" and "No matches" in items[0]["title"]
+
+
+@test
+def search_history_and_empty_query():
+    h = Harness()
+    h.start()
+    _, items = parse_list(h.nav("SearchResults", 1, {"search": "  ", "search_filter": "all", "start": 0, "count": 5})["DATA"])
+    assert items[0]["isHeader"] == "true"
+    for i, q in enumerate(["alien", "Batman", "ALIEN"]):
+        h.nav("SearchResults", 10 + i, {"search": q, "search_filter": "all", "start": 0, "count": 5})
+    hist = ET.fromstring(h.nav("GetSearchHistory", 20, {"filter": "all"})["DATA"])
+    assert [n.findtext("name") for n in hist.findall("item")] == ["ALIEN", "Batman"]
+    h.call("ExecuteCommand", "LUA_ACTION", {"ACTION": "ClearSearchHistory"})
+    hist = ET.fromstring(h.nav("GetSearchHistory", 21, {"filter": "all"})["DATA"])
+    assert hist.findall("item") == []
+
+
+@test
+def search_offline_offers_retry():
+    h = Harness()
+    h.start()
+    h.fake.online = False
+    _, items = parse_list(h.nav("SearchResults", 1, {"search": "x", "search_filter": "all", "start": 0, "count": 5})["DATA"])
+    assert items[1]["id"] == "retry"
+
+
+@test
+def driver_xml_declares_search():
+    import subprocess
+    subprocess.check_call([sys.executable, os.path.join(ROOT, "tools", "gen_xml.py")], stdout=subprocess.DEVNULL)
+    root = ET.parse(os.path.join(SRC, "driver.xml")).getroot()
+    ui = root.find("capabilities/UI")
+    assert root.findtext("capabilities/ui_selects_device") == "False"
+    filters = [f.findtext("Id") for f in ui.findall("Search/Filters/SearchFilter")]
+    assert filters == ["all", "movie", "tvshow", "collection"]
+    screens = {s.findtext("Id"): s for s in ui.iter("Screen")}
+    params = {p.findtext("Name"): p.findtext("Type") for p in screens["SearchResultsScreen"].iter("Param")}
+    assert params["search"] == "SEARCH" and params["search_filter"] == "SEARCH_FILTER"
+
+
+@test
+def on_never_toggles_an_awake_zidoo():
+    h = Harness()
+    h.start()
+    h.call("ReceivedFromProxy", 5002, "ON", {})
+    h.call("ReceivedFromProxy", 5001, "ON", {"ROOM_ID": "33"})
+    h.advance(5000)
+    assert "Key.PowerOn" not in h.keys(), h.keys()
+    assert not [n for n in h.net if n[0] == "send"]
+
+
+@test
+def on_wakes_sleeping_zidoo_with_wol_learned_mac():
+    h = Harness()
+    h.start()   # learns MAC from getModel
+    assert h.props_log.get("MAC Address (Wake On LAN)") == "80:0A:80:12:34:56"
+    h.fake.asleep = True
+    h.call("ReceivedFromProxy", 5002, "ON", {})
+    h.pump()
+    sends = [v for k, v in h.net if k == "send"]
+    assert len(sends) == 3 and len(set(sends)) == 1
+    pkt = bytes.fromhex(sends[0])
+    assert pkt[:6] == b"\xff" * 6 and pkt[6:12] == bytes.fromhex("800a80123456") and len(pkt) == 102
+    assert "Key.PowerOn" not in h.keys()
+
+
+@test
+def switching_between_movies_and_player_keeps_zidoo_on():
+    h = Harness()
+    h.start()
+    # watching on the player, user opens Zidoo Movies: room now on the browser
+    h.room_current[33] = MSP_PROXY_DEV
+    h.call("ReceivedFromProxy", 5001, "ON", {"ROOM_ID": "33"})
+    h.call("ReceivedFromProxy", 5002, "OFF", {})
+    h.advance(5000)
+    # picks a new movie: room back on the player, browser gets OFF
+    h.nav("PlayMovie", 1, {"id": "8", "itemType": "movie"})
+    h.room_current[33] = PLAYER_PROXY
+    h.call("ReceivedFromProxy", 5001, "OFF", {"ROOM_ID": "33"})
+    h.advance(10000)
+    keys = h.keys()
+    assert not any(k.startswith("Key.PowerOn") for k in keys), keys
+    assert h.fake.played == [70008]
+
+
+@test
+def off_ignored_right_after_library_play():
+    h = Harness()
+    h.start()
+    h.room_current[33] = PLAYER_PROXY
+    h.nav("PlayMovie", 1, {"id": "8", "itemType": "movie"})
+    h.advance(2000)
+    h.room_current[33] = ""
+    h.call("ReceivedFromProxy", 5002, "OFF", {})
+    h.advance(5000)
+    assert "Key.PowerOn.Standby" not in h.keys()
+
+
+@test
+def collections_browse_in_release_order_and_play():
+    h = Harness()
+    h.start()
+    _, items = parse_list(h.nav("Browse", 1, {"screenId": "MoviesScreen", "start": 0, "count": 500})["DATA"])
+    coll = next(i for i in items if i["title"] == "Alien Collection")
+    assert coll["itemType"] == "folder" and coll["subtitle"].startswith("Collection")
+    assert "ViewDetails" in coll["actions_list"]
+    _, members = parse_list(h.nav("Browse", 2, {"screenId": "BrowseScreen", "id": coll["id"], "start": 0, "count": 50})["DATA"])
+    assert [m["title"] for m in members] == ["Alien", "Aliens", "Alien: Romulus"]
+    h.room_current[33] = PLAYER_PROXY
+    h.nav("PlayMovie", 3, {"id": members[1]["id"], "itemType": "movie"})
+    h.advance(1000)
+    assert h.fake.played == [70901]
+    # Collections link under More
+    _, cl = parse_list(h.nav("Browse", 4, {"screenId": "BrowseScreen", "id": "f:collections", "start": 0, "count": 50})["DATA"])
+    assert cl[0]["title"] == "Alien Collection"
+    d = ET.fromstring(h.nav("GetDetails", 5, {"id": "c:7001", "itemType": "folder"})["DATA"])
+    assert d.findtext("description") == "Four films." and d.findtext("itemType") == "folder"
+    assert d.findtext("default_action") == "SelectItem"
+
+
+@test
+def details_found_in_unusual_response_shapes():
+    h = Harness()
+    h.start()
+    h.nav("Browse", 1, {"screenId": "BrowseScreen", "id": "c:7001", "start": 0, "count": 50})
+    d = ET.fromstring(h.nav("GetDetails", 2, {"id": "900", "itemType": "movie"})["DATA"])
+    assert d.findtext("title") == "Alien"
+    assert "no one can hear you scream" in d.findtext("description")
+    assert "Starring Sigourney Weaver, Tom Skerritt" in d.findtext("description")
+    assert d.findtext("subtitle") == "Horror, Sci-Fi · Directed by Ridley Scott"
+    assert d.findtext("release_date") == "1979" and d.findtext("rating") == "★ 8.5"
+    assert d.findtext("duration") == "1h 57m"
+
+
+@test
+def never_mode_never_sleeps_but_still_wakes():
+    h = Harness(props={"Power Off Mode": "Never (Wake Only)"})
+    h.start()
+    h.fake.play_state = 1
+    h.call("ReceivedFromProxy", 5002, "OFF", {})
+    h.call("ReceivedFromProxy", 5001, "OFF", {"ROOM_ID": "33"})
+    h.advance(10000)
+    assert not any(k.startswith("Key.PowerOn") or k == "Key.MediaStop" for k in h.keys()), h.keys()
+    # awake: ON sends nothing
+    h.call("ReceivedFromProxy", 5002, "ON", {})
+    h.advance(2000)
+    assert not [k for k, v in h.net if k == "send"]
+    # asleep: ON sends Wake-on-LAN only
+    h.fake.asleep = True
+    h.call("ReceivedFromProxy", 5002, "ON", {})
+    h.advance(2000)
+    assert len([k for k, v in h.net if k == "send"]) == 3
+    assert not any(k.startswith("Key.PowerOn") for k in h.keys())
+
+
+@test
+def never_mode_can_still_stop_playback():
+    h = Harness(props={"Power Off Mode": "Never (Wake Only)", "Stop Playback When Room Turns Off": "ON"})
+    h.start()
+    h.fake.play_state = 1
+    h.advance(6000)
+    h.call("ReceivedFromProxy", 5002, "OFF", {})
+    h.advance(5000)
+    assert h.keys() == ["Key.MediaStop"], h.keys()
+
+
+@test
+def source_change_uses_short_delay():
+    h = Harness()
+    h.start()
+    h.room_current[33] = 4242          # room on another source (e.g. Apple TV)
+    h.nav("PlayMovie", 1, {"id": "9", "itemType": "movie"})
+    assert [d for d in h.devices if d[1] == "SELECT_VIDEO_DEVICE"]
+    h.advance(900)
+    assert h.fake.played == []
+    h.advance(600)
+    assert h.fake.played == [70009]
+
+
+def events(h, name):
+    return [p for b, c, p in h.proxy if c == "SEND_EVENT" and p.get("NAME") == name]
+
+
+@test
+def play_request_is_sent_only_once_even_if_rejected():
+    h = Harness()
+    h.start()
+    h.fake.play_fails = True
+    h.room_current[33] = PLAYER_PROXY
+    h.nav("PlayMovie", 1, {"id": "9", "itemType": "movie"})
+    h.advance(60000)
+    assert h.fake.played == [70009], h.fake.played
+
+
+@test
+def stops_current_movie_before_starting_another():
+    h = Harness()
+    h.start()
+    h.fake.play_state = 1
+    h.advance(6000)
+    h.room_current[33] = PLAYER_PROXY
+    h.nav("PlayMovie", 1, {"id": "9", "itemType": "movie"})
+    h.advance(1000)
+    assert h.keys() == ["Key.MediaStop"] and h.fake.played == []
+    h.advance(3000)
+    assert h.fake.played == [70009]
+
+
+@test
+def rapid_repeat_taps_do_not_resend():
+    h = Harness()
+    h.start()
+    h.room_current[33] = PLAYER_PROXY
+    h.nav("PlayMovie", 1, {"id": "9", "itemType": "movie"})
+    h.advance(1000)
+    h.fake.play_state = None
+    h.nav("PlayMovie", 2, {"id": "9", "itemType": "movie"})
+    h.advance(5000)
+    assert h.fake.played == [70009]
+
+
+@test
+def now_playing_screen_queue_dashboard_progress():
+    h = Harness()
+    h.start()
+    h.nav("Browse", 1, {"screenId": "MoviesScreen", "start": 0, "count": 10})
+    h.room_current[33] = PLAYER_PROXY
+    h.nav("PlayMovie", 2, {"id": "7", "itemType": "movie"})
+    q = events(h, "QueueChanged")[-1]["EVTARGS"]
+    assert "Movie 007" in q and "getPoster?id=7&amp;w=400" in q and "Starting" in q
+    info = [p for b, c, p in h.proxy if c == "UPDATE_MEDIA_INFO"][-1]
+    assert info["TITLE"].startswith("Movie 007")
+    h.advance(1000)
+    assert "Starting" not in events(h, "QueueChanged")[-1]["EVTARGS"]
+    h.advance(6000)
+    assert events(h, "DashboardChanged")[-1]["EVTARGS"] == "<Items>SkipRev Pause Stop SkipFwd</Items>"
+    # navigator asks for the queue when the Now Playing screen opens
+    n = len(events(h, "QueueChanged"))
+    h.nav("GetQueue", 3, {})
+    assert len(events(h, "QueueChanged")) == n + 1 and events(h, "QueueChanged")[-1].get("NAVID") == "nav-1"
+    # dashboard buttons reach the Zidoo
+    h.nav("PAUSE", 4, {})
+    h.advance(2000)
+    assert h.fake.play_state == 2
+    assert events(h, "DashboardChanged")[-1]["EVTARGS"] == "<Items>SkipRev Play Stop SkipFwd</Items>"
+
+
+@test
+def progress_bar_from_status():
+    h = Harness()
+    h.start()
+    orig = h.fake.handle
+    def handle(url):
+        r = orig(url)
+        if "getPlayStatus" in url and r.get("video"):
+            r["video"].update({"duration": 7200000, "currentPosition": 600000})
+        return r
+    h.fake.handle = handle
+    h.fake.play_state = 1
+    h.advance(6000)
+    p = events(h, "ProgressChanged")[-1]["EVTARGS"]
+    assert "<length>7200</length><offset>600</offset>" in p and "10:00 / -1:50:00" in p
+
+
+@test
+def after_selecting_modes():
+    for mode, want in (("Show Now Playing", "<NextScreen>#nowplaying</NextScreen>"),
+                       ("Stay on Posters", ""),
+                       ("Room Home (Experimental)", "<NextScreen>#home</NextScreen>")):
+        h = Harness(props={"After Selecting a Movie": mode})
+        h.start()
+        h.room_current[33] = PLAYER_PROXY
+        assert h.nav("PlayMovie", 1, {"id": "9", "itemType": "movie"})["DATA"] == want, mode
+        assert h.nav("SelectItem", 2, {"id": "10", "itemType": "movie"})["DATA"] == want, mode
+
+
+def tab_ids(h, seq=90):
+    root = ET.fromstring("<r>" + h.nav("GetTabs", seq, {})["DATA"] + "</r>")
+    return [(t.findtext("Id"), t.findtext("ScreenId")) for t in root.iter("Tab")]
+
+
+@test
+def tabs_follow_order_and_tv_toggle():
+    h = Harness()
+    h.start()
+    assert [i for i, _ in tab_ids(h)] == ["Movies", "Recent", "Continue", "TV", "More"]
+    h = Harness(props={"Tab Order": " more ,Movies, tv shows, bogus, movies", "Show TV Shows Tab": "ON"})
+    h.start()
+    assert tab_ids(h) == [("More", "MoreScreen"), ("Movies", "MoviesScreen"), ("TV", "TvScreen")]
+    h = Harness(props={"Show TV Shows Tab": "OFF"})
+    h.start()
+    assert [i for i, _ in tab_ids(h)] == ["Movies", "Recent", "Continue", "More"]
+    h = Harness(props={"Tab Order": "nonsense"})
+    h.start()
+    assert [i for i, _ in tab_ids(h)] == ["Movies"]
+    # driver.xml asks the driver for tabs
+    root = ET.parse(os.path.join(SRC, "driver.xml")).getroot()
+    assert root.find("capabilities/UI/Tabs/Command").findtext("Name") == "GetTabs"
+
+
+@test
+def details_can_be_turned_off():
+    h = Harness(props={"Show Details Option": "OFF", "Movie Tap Action": "Show Details"})
+    h.start()
+    _, items = parse_list(h.nav("Browse", 1, {"screenId": "MoviesScreen", "start": 0, "count": 500})["DATA"])
+    movie = items[0]
+    coll = next(i for i in items if i["itemType"] == "folder")
+    assert movie["actions_list"] == "PlayMovie" and movie["default_action"] == "PlayMovie"
+    assert "ViewDetails" not in coll["actions_list"]
+    h.room_current[33] = PLAYER_PROXY
+    assert h.nav("SelectItem", 2, {"id": movie["id"], "itemType": "movie"})["DATA"] == "<NextScreen>#nowplaying</NextScreen>"
+    h.advance(1000)
+    assert h.fake.played == [70001]
+
+
+@test
+def sort_movies_setting():
+    for mode, first in (("Zidoo Order", "Movie 001 & <Friends>"), ("Year (Newest First)", None),
+                        ("Rating", "Movie 089 & <Friends>"), ("Title", "Alien Collection")):
+        h = Harness(props={"Sort Movies By": mode})
+        h.start()
+        _, items = parse_list(h.nav("Browse", 1, {"screenId": "MoviesScreen", "start": 0, "count": 500})["DATA"])
+        if first:
+            assert items[0]["title"] == first, (mode, items[0]["title"])
+        else:
+            assert "2019" in items[0]["subtitle"], items[0]["subtitle"]
+    # Recent keeps the Zidoo's own order
+    h = Harness(props={"Sort Movies By": "Title"})
+    h.start()
+    _, items = parse_list(h.nav("Browse", 2, {"screenId": "RecentScreen", "start": 0, "count": 50})["DATA"])
+    assert items[0]["title"] == "Movie 001 & <Friends>"
+
+
+@test
+def details_hidden_only_on_listed_navigators():
+    for setting in ("2001", "halo", " 9999 , Halo "):
+        h = Harness(props={"No-Details Devices": setting, "Movie Tap Action": "Show Details"})
+        h.start()
+        _, halo = parse_list(h.nav("Browse", 1, {"screenId": "MoviesScreen", "start": 0, "count": 500}, nav_id="2001")["DATA"])
+        _, phone = parse_list(h.nav("Browse", 2, {"screenId": "MoviesScreen", "start": 0, "count": 500}, nav_id="2002")["DATA"])
+        assert halo[0]["actions_list"] == "PlayMovie" and halo[0]["default_action"] == "PlayMovie", setting
+        assert phone[0]["actions_list"] == "PlayMovie ViewDetails" and phone[0]["default_action"] == "ViewDetails"
+        hc = next(i for i in halo if i["itemType"] == "folder")
+        assert "ViewDetails" not in hc["actions_list"]
+        h.room_current[33] = PLAYER_PROXY
+        assert h.nav("SelectItem", 3, {"id": "5", "itemType": "movie"}, nav_id="2001")["DATA"] == "<NextScreen>#nowplaying</NextScreen>"
+        assert h.nav("SelectItem", 4, {"id": "5", "itemType": "movie"}, nav_id="2002")["DATA"] == "<NextScreen>DetailsScreen</NextScreen>"
+        seen = h.props_log["Navigators Seen"]
+        assert "2001 (Theater Halo)" in seen and "2002 (Living Room iPhone)" in seen
+    # search results respect it too
+    h = Harness(props={"No-Details Devices": "Halo"})
+    h.start()
+    _, r = parse_list(h.nav("SearchResults", 1, {"search": "movie 00", "search_filter": "movie", "start": 0, "count": 5}, nav_id="2001")["DATA"])
+    assert r[0]["actions_list"] == "PlayMovie"
+
+
+@test
+def more_tab_items_configurable():
+    h = Harness(props={"More Tab Items": "all videos, Collections ,nonsense, collections"})
+    h.start()
+    _, items = parse_list(h.nav("Browse", 1, {"screenId": "MoreScreen", "start": 0, "count": 50})["DATA"])
+    assert [i["title"] for i in items] == ["All Videos", "Collections"]
+    assert "More" in [i for i, _ in tab_ids(h)]
+    h = Harness(props={"More Tab Items": ""})
+    h.start()
+    _, items = parse_list(h.nav("Browse", 1, {"screenId": "MoreScreen", "start": 0, "count": 50})["DATA"])
+    assert [i["title"] for i in items] == ["Favorites", "Unwatched", "Collections", "4K", "Blu-ray", "Kids", "All Videos"]
+    h = Harness(props={"More Tab Items": "none"})
+    h.start()
+    assert "More" not in [i for i, _ in tab_ids(h)]
+
+
+def main():
+    failed = 0
+    for t in TESTS:
+        try:
+            t()
+            print("ok  ", t.__name__)
+        except Exception as e:  # noqa
+            failed += 1
+            print("FAIL", t.__name__, "-", repr(e))
+    print(f"{len(TESTS) - failed}/{len(TESTS)} passed")
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()
