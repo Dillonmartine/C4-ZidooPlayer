@@ -326,7 +326,7 @@ def connects_and_reports_model():
     h.start()
     assert h.props_log.get("Zidoo Model") == "Z9X Pro (6.4.42)", h.props_log
     assert h.props_log.get("Connection Status") == "Online"
-    assert h.props_log.get("Driver Version") == "1.8.0"
+    assert h.props_log.get("Driver Version") == "1.9.1"
     # switcher hidden in both rooms
     hides = [d for d in h.devices if d[1] == "SET_DEVICE_HIDDEN_STATE"]
     assert len(hides) == 2 and hides[0][2]["DEVICE_ID"] == SWITCH_PROXY
@@ -672,16 +672,71 @@ def switching_between_movies_and_player_keeps_zidoo_on():
 
 
 @test
-def off_ignored_right_after_library_play():
-    h = Harness()
+def room_off_right_after_play_still_stops():
+    h = Harness(props={"Power Off Mode": "Never (Wake Only)", "Stop Playback When Room Turns Off": "ON"})
     h.start()
     h.room_current[33] = PLAYER_PROXY
     h.nav("PlayMovie", 1, {"id": "8", "itemType": "movie"})
     h.advance(2000)
-    h.room_current[33] = ""
+    assert h.fake.played == [70008] and h.fake.play_state == 1
+    h.room_current[33] = ""          # room off 2 seconds after starting
     h.call("ReceivedFromProxy", 5002, "OFF", {})
     h.advance(5000)
-    assert "Key.PowerOn.Standby" not in h.keys()
+    assert h.fake.play_state is None and "Key.MediaStop" in h.keys()
+
+
+@test
+def room_off_during_launch_cancels_it():
+    h = Harness(props={"Stop Playback When Room Turns Off": "ON"})
+    h.start()
+    h.nav("PlayMovie", 1, {"id": "8", "itemType": "movie"})   # room off -> 4s delay
+    h.call("ReceivedFromProxy", 5002, "OFF", {})
+    h.advance(10000)
+    assert h.fake.played == []
+
+
+@test
+def stop_retries_until_zidoo_stops():
+    h = Harness(props={"Stop Playback When Room Turns Off": "ON"})
+    h.start()
+    h.fake.play_state = 1
+    stubborn = {"n": 0}
+    orig = h.fake.handle
+    def handle(url):
+        if "sendkey" in url and "MediaStop" in url:
+            stubborn["n"] += 1
+            h.fake.requests.append(("ZidooControlCenter/RemoteControl/sendkey", {"key": "Key.MediaStop"}))
+            return {"status": 200}        # ignored by the Zidoo
+        if "sendkey" in url and "Key.Back" in url:
+            h.fake.play_state = None
+        return orig(url)
+    h.fake.handle = handle
+    h.call("ReceivedFromProxy", 5002, "OFF", {})
+    h.advance(15000)
+    assert stubborn["n"] == 2 and h.fake.play_state is None
+    assert h.keys()[-2:] == ["Key.Back", "Key.PowerOn.Standby"], h.keys()   # stop confirmed, then sleep
+
+
+@test
+def stop_uses_live_status_not_stale_state():
+    h = Harness(props={"Stop Playback When Room Turns Off": "ON"})
+    h.start()
+    h.advance(6000)                    # driver believes: stopped
+    h.fake.play_state = 1              # but a movie started (e.g. from the Zidoo remote)
+    h.call("ReceivedFromProxy", 5002, "OFF", {})
+    h.advance(3500)
+    assert "Key.MediaStop" in h.keys()
+
+
+@test
+def off_ignored_when_room_still_on_zidoo():
+    h = Harness(props={"Stop Playback When Room Turns Off": "ON"})
+    h.start()
+    h.fake.play_state = 1
+    h.room_current[34] = PLAYER_PROXY   # another room still watching
+    h.call("ReceivedFromProxy", 5002, "OFF", {})
+    h.advance(6000)
+    assert "Key.MediaStop" not in h.keys() and h.fake.play_state == 1
 
 
 @test
@@ -917,29 +972,6 @@ def sort_movies_setting():
     h.start()
     _, items = parse_list(h.nav("Browse", 2, {"screenId": "RecentScreen", "start": 0, "count": 50})["DATA"])
     assert items[0]["title"] == "Movie 001 & <Friends>"
-
-
-@test
-def details_hidden_only_on_listed_navigators():
-    for setting in ("2001", "halo", " 9999 , Halo "):
-        h = Harness(props={"No-Details Devices": setting, "Movie Tap Action": "Show Details"})
-        h.start()
-        _, halo = parse_list(h.nav("Browse", 1, {"screenId": "MoviesScreen", "start": 0, "count": 500}, nav_id="2001")["DATA"])
-        _, phone = parse_list(h.nav("Browse", 2, {"screenId": "MoviesScreen", "start": 0, "count": 500}, nav_id="2002")["DATA"])
-        assert halo[0]["actions_list"] == "PlayMovie" and halo[0]["default_action"] == "PlayMovie", setting
-        assert phone[0]["actions_list"] == "PlayMovie ViewDetails" and phone[0]["default_action"] == "ViewDetails"
-        hc = next(i for i in halo if i["itemType"] == "folder")
-        assert "ViewDetails" not in hc["actions_list"]
-        h.room_current[33] = PLAYER_PROXY
-        assert h.nav("SelectItem", 3, {"id": "5", "itemType": "movie"}, nav_id="2001")["DATA"] == "<NextScreen>#nowplaying</NextScreen>"
-        assert h.nav("SelectItem", 4, {"id": "5", "itemType": "movie"}, nav_id="2002")["DATA"] == "<NextScreen>DetailsScreen</NextScreen>"
-        seen = h.props_log["Navigators Seen"]
-        assert "2001 (Theater Halo)" in seen and "2002 (Living Room iPhone)" in seen
-    # search results respect it too
-    h = Harness(props={"No-Details Devices": "Halo"})
-    h.start()
-    _, r = parse_list(h.nav("SearchResults", 1, {"search": "movie 00", "search_filter": "movie", "start": 0, "count": 5}, nav_id="2001")["DATA"])
-    assert r[0]["actions_list"] == "PlayMovie"
 
 
 @test

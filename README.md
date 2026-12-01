@@ -18,7 +18,7 @@ Talks to the Zidoo's local HTTP API (port 9529), the same API the Zidoo Controll
 - **Now Playing** screen with poster, progress bar and play/pause/stop/skip
 - **Zidoo as a Watch source** (Media Player): D-pad with hold-to-repeat, OK, Back, Menu, Info, Home, numbers, colour keys, transport
 - **Power**: never presses the Zidoo's power *toggle* blindly. Wakes it with Wake-on-LAN only if it doesn't answer (MAC learned automatically). Default *Never (Wake Only)* mode never puts it to sleep.
-- **Customisable**: tab order, hide TV Shows, choose the More lists, sort order, hide Details per device (e.g. Halo only), what the phone shows after selecting a movie
+- **Customisable**: tab order, hide TV Shows, choose the More lists, sort order, turn Details off, what the phone shows after selecting a movie
 - **Programming**: events for Movie Selected, Playback Started / Paused / Resumed / Stopped; commands Play Library Item By ID and Send Zidoo Key
 
 ## Install
@@ -35,13 +35,9 @@ Navigators load posters directly from the Zidoo, so touchscreens, phones and Hal
 
 The full property reference is on the driver's Documentation tab in Composer ([src/www/documentation.html](src/www/documentation.html)).
 
-## Hiding Details on the Halo
+## Details on the Halo
 
-The Halo's Details page shows only the title and poster. To skip it on the Halo but keep it on phones:
-
-1. Open Zidoo Movies once on each device.
-2. Read the **Navigators Seen** property (e.g. `2001 (Theater Halo), 2002 (Living Room iPhone)`).
-3. Put `Halo` (any device whose name contains it) or the ID into **No-Details Devices**.
+The Halo's Details page shows only the title and poster (OK plays the movie). Set **Show Details Option → OFF** to skip Details and play on tap. This applies to every device: the driver can't reliably tell a Halo from a phone, because navigators without their own driver send a generated session ID rather than a device ID.
 
 ## Building
 

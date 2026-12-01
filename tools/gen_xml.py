@@ -11,7 +11,7 @@ import os
 NS = "zidoo_movies"  # must match the .c4z filename
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 OUT = os.path.join(ROOT, "src", "driver.xml")
-VERSION = 116
+VERSION = 119
 
 ICON_SIZES = (20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 300)
 
@@ -233,8 +233,6 @@ PROPERTIES = "\n".join([
     p_str("API Key (PSK)", password=True),
     p_list("Movie Tap Action", ["Play Movie", "Show Details"], "Play Movie"),
     p_list("Show Details Option", ["ON", "OFF"], "ON"),
-    p_str("No-Details Devices"),
-    p_str("Navigators Seen", readonly=True),
     p_str("Tab Order", "Movies, Recent, Continue, TV Shows, More"),
     p_list("Show TV Shows Tab", ["ON", "OFF"], "ON"),
     p_str("More Tab Items", "Favorites, Unwatched, Collections, 4K, Blu-ray, Kids, All Videos"),
