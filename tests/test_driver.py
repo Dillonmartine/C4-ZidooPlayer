@@ -57,6 +57,10 @@ function C4:CreateNetworkConnection(b, addr, kind) py.net("create", addr) end
 function C4:NetConnect(b, port, kind) py.net("connect", port); OnConnectionStatusChanged(b, port, "ONLINE") end
 function C4:NetDisconnect(b, port, kind) py.net("disconnect", port); OnConnectionStatusChanged(b, port, "OFFLINE") end
 function C4:SendToNetwork(b, port, data) py.net("send", (data:gsub(".", function(c) return string.format("%02x", c:byte()) end))) end
+function C4:CreateServer(port) py.server("create", port) OnServerStatusChanged(port, "ONLINE") end
+function C4:DestroyServer(port) py.server("destroy", port) end
+function C4:ServerSend(handle, data) py.server("send", data) end
+function C4:ServerCloseClient(handle) py.server("close", handle) end
 print = function(...)
   local t = {}
   for i = 1, select("#", ...) do t[#t + 1] = tostring(select(i, ...)) end
@@ -251,6 +255,8 @@ class Harness:
         h.dev_name = lambda i: {2001: "Theater Halo", 2002: "Living Room iPhone"}.get(int(i), "")
         h.room_var = lambda d, v: str(me.room_current.get(d, ""))
         me.net = []
+        me.server = []
+        h.server = lambda kind, v: me.server.append((kind, v))
         h.net = lambda kind, v: me.net.append((kind, v))
         return h
 
@@ -326,7 +332,7 @@ def connects_and_reports_model():
     h.start()
     assert h.props_log.get("Zidoo Model") == "Z9X Pro (6.4.42)", h.props_log
     assert h.props_log.get("Connection Status") == "Online"
-    assert h.props_log.get("Driver Version") == "1.9.1"
+    assert h.props_log.get("Driver Version") == "1.11.1"
     # switcher hidden in both rooms
     hides = [d for d in h.devices if d[1] == "SET_DEVICE_HIDDEN_STATE"]
     assert len(hides) == 2 and hides[0][2]["DEVICE_ID"] == SWITCH_PROXY
@@ -988,6 +994,288 @@ def more_tab_items_configurable():
     h = Harness(props={"More Tab Items": "none"})
     h.start()
     assert "More" not in [i for i, _ in tab_ids(h)]
+
+
+POSTER = {"Poster Display Requests": "ON", "Poster Display Key": "secretkey123", "Poster Display Room": "33"}
+
+
+def ask(h, path, key="secretkey123", handle=7, chunks=1, method="GET"):
+    """Send a request to the driver's listener; returns (status, json)."""
+    raw = f"{method} {path} HTTP/1.1\r\nHost: 10.0.0.2:8377\r\nAccept: */*\r\n"
+    if key is not None:
+        raw += f"X-Poster-Key: {key}\r\n"
+    raw += "Connection: keep-alive\r\n\r\n"
+    before = len(h.server)
+    size = -(-len(raw) // chunks)
+    for i in range(0, len(raw), size):
+        h.lua.globals().OnServerDataIn(handle, raw[i:i + size], "10.0.0.9", 5555)
+    sent = [v for k, v in h.server[before:] if k == "send"]
+    if not sent:
+        return None, None
+    head, body = sent[0].split("\r\n\r\n", 1)
+    assert f"Content-Length: {len(body)}" in head
+    return int(head.split()[1]), json.loads(body)
+
+
+@test
+def poster_listener_is_off_by_default():
+    h = Harness()
+    h.start()
+    assert not h.server and h.props_log["Poster Display Status"] == "Off"
+    h.lua.globals().Properties["Poster Display Requests"] = "ON"
+    h.lua.globals().OnPropertyChanged("Poster Display Requests")
+    assert ("create", 8377) in h.server
+    assert len(h.props_log["Poster Display Key"]) == 20, "makes its own key"
+    h.lua.globals().Properties["Poster Display Requests"] = "OFF"
+    h.lua.globals().OnPropertyChanged("Poster Display Requests")
+    assert h.server[-1] == ("destroy", 8377) and h.props_log["Poster Display Status"] == "Off"
+
+
+@test
+def poster_request_turns_room_on_and_plays_once():
+    h = Harness(props=POSTER)
+    h.start()
+    assert ask(h, "/ping") == (200, {"driver": h.lua.globals().DRIVER_VERSION})
+    code, body = ask(h, "/play?id=7&title=Alien%3A+%22Romulus%22", chunks=3)
+    assert (code, body) == (200, {"start": "control4"})
+    assert h.events.index("Movie Requested From Phone") < h.events.index("Movie Selected")
+    assert (33, "SELECT_VIDEO_DEVICE", {"deviceid": PLAYER_PROXY}) in h.devices
+    ask(h, "/play?id=7&title=Alien")     # a second tap
+    h.advance(30000)
+    assert h.fake.played == [70007], h.fake.played
+    assert h.events.count("Movie Requested From Phone") == 1
+    assert ("close", 7) in h.server
+
+
+@test
+def poster_requests_need_key_room_and_id():
+    h = Harness(props=POSTER)
+    h.start()
+    assert ask(h, "/play?id=7", key="wrong")[0] == 401
+    assert ask(h, "/play?id=7", key=None)[0] == 401
+    assert ask(h, "/play?id=7;reboot")[0] == 400
+    assert ask(h, "/elsewhere")[0] == 404
+    assert ask(h, "/play?id=7", method="POST")[0] == 400
+    assert ask(h, "/play?id=" + "9" * 5000)[0] == 400
+    for _ in range(10):
+        ask(h, "/ping", key="wrong")
+    assert ask(h, "/ping")[0] == 429
+    h.advance(61000)
+    assert ask(h, "/ping")[0] == 200
+    assert h.fake.played == [] and "Movie Requested From Phone" not in h.events
+    h = Harness(props={**POSTER, "Poster Display Room": ""})
+    h.start()
+    code, body = ask(h, "/play?id=7")
+    assert code == 409 and "Room" in body["error"]
+
+
+@test
+def collection_member_plays_its_own_file():
+    """The list can hold the files of all movies in a collection, in any order."""
+    rows = [{"id": 800 + n, "type": 0, "parentId": n, "aggregationId": 70000 + n, "name": "file"} for n in (902, 900, 901)]
+
+    def played(order, movie):
+        h = Harness()
+        real = h.fake.handle
+
+        def handle(url):
+            if f"getCollection?id={movie}" in url:
+                return {"status": 200, "type": 1, "data": [rows[i] for i in order]}
+            return real(url)
+        h.fake.handle = handle
+        h.start()
+        h.lua.globals().StartLibraryPlay(str(movie), 33)
+        h.advance(30000)
+        return h.fake.played
+    for order in ([0, 1, 2], [2, 1, 0], [1, 2, 0]):
+        for movie in (900, 901, 902):
+            assert played(order, movie) == [70000 + movie]
+    assert played([0, 1], 901) == [], "never another movie's file"
+
+
+INTRO = "/mnt/nfs/192.0.2.10#Media/cinema/intro.mp4"
+
+
+class IntroHarness(Harness):
+    """A Zidoo that plays the intro by the clock, as the real one reports it."""
+    def __init__(self, props=None, length=15000, starts=True):
+        super().__init__(props={"Cinema Intro": "ON", "Cinema Intro File": INTRO, **(props or {})})
+        self.opened, self.length, self.t0, self.at, self.busy = [], length, None, None, False
+        real = self.fake.handle
+        clock = lambda: self.lua.globals().CLOCK_MS
+
+        def handle(url):
+            path = urlparse(url).path
+            if path == "/ZidooFileControl/openFile":
+                self.opened.append((url, parse_qs(urlparse(url).query)["path"][0]))
+                if starts:
+                    self.t0 = clock() + 1500
+                return {"status": 200}
+            if path == "/ZidooVideoPlay/getPlayStatus" and self.t0 is not None:
+                if self.busy:
+                    return {"status": 804}
+                pos = self.at if self.at is not None else clock() - self.t0
+                if pos < 0:
+                    return {"status": 806}
+                if pos < self.length:
+                    return {"status": 200, "video": {"status": 1 if self.at is None else 2, "title": "intro",
+                                                     "path": INTRO, "currentPosition": pos, "duration": self.length}}
+                self.t0 = None
+            if "PlayVideo" in path:
+                self.t0 = None
+                self.played_at = clock()
+            if "Key.MediaStop" in url:
+                self.t0 = None
+            return real(url)
+        self.fake.handle = handle
+        self.start()
+
+
+def play(h, movie=7, ms=0):
+    h.lua.globals().StartLibraryPlay(str(movie), 33)
+    h.advance(ms)
+
+
+@test
+def intro_plays_before_the_movie():
+    h = IntroHarness(props={"Play Delay After Room On (seconds)": "30"})
+    play(h, ms=29000)
+    assert not h.opened, "waits for the room"
+    h.advance(12000)
+    assert [p for _, p in h.opened] == [INTRO] and "%23" in h.opened[0][0] and not h.fake.played
+    h.advance(20000)
+    assert len(h.opened) == 1 and h.fake.played == [70007], (h.opened, h.fake.played)
+    h.advance(60000)
+    assert h.fake.played == [70007]
+    assert h.events.count("Playback Started") == 1 and "Playback Stopped" not in h.events, h.events
+
+
+@test
+def intro_off_or_without_file_changes_nothing():
+    for props in ({"Cinema Intro": "OFF"}, {"Cinema Intro File": ""}):
+        h = IntroHarness(props=props)
+        play(h, ms=10000)
+        assert not h.opened and h.fake.played == [70007]
+
+
+@test
+def intro_path_pasted_from_json():
+    h = IntroHarness(props={"Cinema Intro File": ' "' + INTRO.replace("/", "\\/") + '", '})
+    play(h, ms=8000)
+    assert h.opened[0][1] == INTRO, h.opened
+
+
+@test
+def intro_that_does_not_start_is_skipped():
+    h = IntroHarness(starts=False)
+    play(h, ms=40000)
+    assert len(h.opened) == 1 and h.fake.played == [70007]
+
+
+@test
+def stopping_the_intro_cancels_the_movie():
+    h = IntroHarness(length=60000)
+    play(h, ms=20000)
+    h.lua.globals().ReceivedFromProxy(5002, "STOP", h.to_lua({}))
+    h.advance(90000)
+    assert not h.fake.played and h.events[-1] == "Playback Stopped", (h.fake.played, h.events)
+
+
+@test
+def intro_paused_then_resumed():
+    h = IntroHarness(length=60000)
+    play(h, ms=20000)
+    h.at = 14000
+    h.advance(300000)
+    assert not h.fake.played and "Playback Paused" in h.events
+    h.t0, h.at = h.lua.globals().CLOCK_MS - 14000, None
+    h.advance(60000)
+    assert h.fake.played == [70007]
+
+
+@test
+def busy_answers_do_not_end_the_intro():
+    h = IntroHarness(length=30000)
+    play(h, ms=12000)
+    h.busy = True
+    h.advance(8000)
+    assert not h.fake.played
+    h.busy = False
+    h.advance(30000)
+    assert h.fake.played == [70007]
+
+
+@test
+def picking_during_the_intro():
+    h = IntroHarness(length=30000)
+    play(h, ms=12000)
+    play(h, ms=1000)
+    assert len(h.opened) == 1, "a second tap does not restart it"
+    play(h, movie=9, ms=60000)
+    assert h.fake.played == [70009] and len(h.opened) == 2
+
+
+@test
+def no_intro_before_an_episode():
+    h = IntroHarness()
+    real = h.fake.handle
+    h.fake.handle = lambda url: {"status": 200, "type": 5, "data": [{"id": 1, "type": 0, "aggregationId": 88}]} \
+        if "getCollection" in url else real(url)
+    play(h, ms=20000)
+    assert not h.opened and h.fake.played == [88]
+
+
+@test
+def room_off_during_the_intro_cancels():
+    h = IntroHarness(props={"Stop Playback When Room Turns Off": "ON"}, length=60000)
+    play(h, ms=15000)
+    h.room_current = {}
+    h.lua.globals().ReceivedFromProxy(5002, "OFF", h.to_lua({}))
+    h.advance(90000)
+    assert not h.fake.played
+
+
+# Several files for one movie, some of them of another one, named the way files are. The first is right.
+FILES = [
+    ("Harbor Lights: Doomsday", 2026, ["Harbor.Lights.Doomsday.2026.1080p.x264.mkv", "Harbor Lights - The Long Saga V2 H.265 PART 1.mp4",
+        "Harbor Lights - The Long Saga V2 H.265 PART 2.mp4", "Harbor Lights - The Long Saga V2 H.265 PART 3.mp4"]),
+    ("The Lanterns", 2012, ["Studio's The Lanterns (2012) UltraHD BluRay HDR10 10Bit 2160p Dts-HDMa7.1 HEVC.mkv",
+        "The Lanterns (2012) Bluray 1080p x264 DTS-HD MA.mkv", "The Lanterns 2012 DVDRip XviD AC3.avi"]),
+    ("Lanterns: Age of Salt", 2015, ["Lanterns Age of Salt 2015 UHD BluRay HDR10 2160p AC-3 TrueHD 7.1 Atmos HEVC.mkv",
+        "Lanterns Age of Salt Extra (2015) Bluray 1080p x264 DTSHD MA.mkv"]),
+    ("Almarin", 1992, ["Almarin 1992 1080p Bluray Remux AVC DTS-HD 5.1.mkv", "Almarin.avi", "Almarin - Return of Jorin.avi"]),
+    ("Almarin", 1992, ["Almarin.avi", "Almarin - Return of Jorin.avi"]),
+    ("Embers: Fire and Ash", 2025, ["Embers Fire and Ash 2025 1080p WEBRip 10Bit DDP 5 1 x265.mkv", "The.Legend.of.Ang.2026.1080p.WEB-DL.AAC.H264.mkv"]),
+    ("The Bookkeeper\u00b2", 2025, ["The Bookkeeper 2 2025 2160p WEB-DL DD 5 1 Atmos DoVi H 265.mkv",
+        "The Bookkeeper 2 2025 1080p WEB-DL DDP5 1 x265.mkv", "The Bookkeeper 2016 UHD BluRay 2160p DDP 7 1 DV HDR x265.mkv"]),
+    ("Rose and the Bear", 1991, ["Rose and the Bear 1991 REPACK UHD BluRay 2160p DDP 7 1 DV HDR x265.mkv", "Rose And The Bear.avi",
+        "Rose and the Bear 1991 720p WEB-DL DDP5 1 H 264.mkv", "Rose and the Bear 2017 2160p.mkv"]),
+    ("Saga: Part 1", 2010, ["Saga Part 1 2010 720p DDP5 1.mkv", "Saga Part 2 2011 1080p DDP5 1.mkv"]),
+    ("Night Runner 2049", 2017, ["Night Runner 2049 2017 1080p.mkv", "Night Runner 1982 2160p.mkv"]),
+]
+
+
+@test
+def the_right_one_of_several_files_plays():
+    import itertools
+    sys.path.insert(0, os.path.join(ROOT, "..", "zidooposterv2"))
+    try:
+        from lobby import own_file
+    except ImportError:
+        own_file = None  # the poster display is not beside this project
+    for title, year, names in FILES:
+        rows = [{"id": 900 + i, "type": 0, "parentId": 7, "aggregationId": 80 - i, "name": n} for i, n in enumerate(names)]
+        for order in itertools.permutations(rows):
+            h = Harness()
+            real = h.fake.handle
+            h.fake.handle = lambda url: {"status": 200, "type": 1, "id": 7, "name": title, "year": year, "data": list(order)} \
+                if "getCollection" in url else real(url)
+            h.start()
+            h.lua.globals().StartLibraryPlay("7", 33)
+            h.advance(8000)
+            assert h.fake.played == [80], (title, [r["name"] for r in order], h.fake.played)
+            if own_file:
+                assert own_file(7, list(order), title, year) == 80, ("lobby", title)
 
 
 def main():

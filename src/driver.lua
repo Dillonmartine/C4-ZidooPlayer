@@ -18,7 +18,7 @@
 
 JSON = require("module.json")
 
-DRIVER_VERSION = "1.9.1"
+DRIVER_VERSION = "1.11.1"
 DRIVER_FILENAME = "zidoo_movies"   -- must match the .c4z filename (icon namespace)
 
 MSP_PROXY = 5001
@@ -1145,6 +1145,10 @@ local player = {
   pollTimer = nil,
 }
 
+-- The cinema intro and the movie after it count as one playback, so that
+-- "Playback Stopped" does not bring up the lights in between.
+local intro = { on = false, hold = 0 }
+
 local function setPlayerState(state, title)
   local prev = player.state
   player.state = state
@@ -1235,6 +1239,10 @@ local schedulePoll
 
 local function pollStatus()
   Zidoo.get("ZidooVideoPlay/getPlayStatus", function(data, err)
+    if intro.on then   -- watchIntro looks after it
+      schedulePoll(propNum("Status Poll (seconds)", 5))
+      return
+    end
     if not data then
       if err and err:match("^Network") then setPlayerState("unknown") end
       schedulePoll(conn.online and propNum("Status Poll (seconds)", 5) or OFFLINE_POLL_S)
@@ -1246,12 +1254,13 @@ local function pollStatus()
       local s = tonumber(v.status)
       local title = v.title or ""
       if s == 1 or s == 2 then sendProgress(v.duration, v.currentPosition) end
+      if s == 1 or s == 2 then intro.hold = 0 end
       if s == 1 then setPlayerState("playing", title)
       elseif s == 2 then setPlayerState("paused", title)
-      else
+      elseif now() >= intro.hold then
         setPlayerState("stopped")
       end
-    elseif status == 806 or status == 200 then
+    elseif (status == 806 or status == 200) and now() >= intro.hold then
       setPlayerState("stopped")
     end
     schedulePoll(propNum("Status Poll (seconds)", 5))
@@ -1298,6 +1307,7 @@ local launch = nil   -- { id, title, roomId, navId, deadline, attempts, timer }
 local function clearLaunch()
   if launch then launch.timer = cancelTimer(launch.timer) end
   launch = nil
+  intro.on = false
 end
 
 -- The room's current source device id (0 / nil when the room is off).
@@ -1568,8 +1578,160 @@ local function sendPlay(l, videoId)
   end)
 end
 
--- Resolve a poster-wall id to the video to play the same way the Zidoo app
--- and Home Assistant do: the collection's first type-0 entry, else the id.
+-------------------------------------------------------------------------------
+-- Cinema intro: one video file, played before each movie this driver starts
+-------------------------------------------------------------------------------
+
+local INTRO_START_S = 15   -- not playing by then: go on with the movie
+
+-- The path as the Zidoo reports it; a pasted JSON value has "\/" for "/".
+local function introPath()
+  if prop("Cinema Intro", "OFF") ~= "ON" then return nil end
+  local path = prop("Cinema Intro File", ""):gsub("\\/", "/"):gsub('^[%s"]+', ""):gsub('[%s",]+$', "")
+  return path ~= "" and path or nil
+end
+
+local function introCancelled(l, why)
+  logInfo("Intro " .. why .. "; not starting '" .. l.title .. "'")
+  clearLaunch()
+  setPlayerState("stopped")
+  schedulePoll(1)
+end
+
+local function introDone(l, videoId, why, stopFirst)
+  logInfo("Intro " .. why .. "; starting the movie")
+  if stopFirst then Zidoo.sendKey("Key.MediaStop") end
+  l.timer = setTimer(stopFirst and propNum("Wait After Stop (seconds)", 3) * 1000 or 1500, function()
+    l.timer = nil
+    if launch ~= l then return end
+    intro.on = false
+    intro.hold = now() + 30   -- the movie takes a moment to load
+    sendPlay(l, videoId)
+  end)
+end
+
+-- seen: { pos, dur, at, paused, still } once the intro is on screen.
+local function watchIntro(l, videoId, path, since, seen)
+  local file = (path:match("([^/]+)$") or path):gsub("%.%w+$", "")
+  local function again()
+    l.timer = setTimer(1000, function()
+      l.timer = nil
+      watchIntro(l, videoId, path, since, seen)
+    end)
+  end
+  Zidoo.get("ZidooVideoPlay/getPlayStatus", function(data)
+    if launch ~= l then return end
+    local status = data and tonumber(data.status)
+    local v = status == 200 and type(data.video) == "table" and data.video or nil
+    local s = v and tonumber(v.status)
+    local active = s == 1 or s == 2
+    if active and (v.path == path or v.title == file) then
+      local pos, dur = tonumber(v.currentPosition) or 0, tonumber(v.duration) or 0
+      local still = seen and s == 1 and pos == seen.pos and dur > 0 and pos >= dur - 1000
+      seen = { pos = pos, dur = dur, at = now(), paused = s == 2, still = still and (seen.still or 0) + 1 or 0 }
+      setPlayerState(s == 2 and "paused" or "playing", l.title)
+      if seen.still >= 3 then introDone(l, videoId, "is over", true) else again() end
+      return
+    end
+    if not seen then
+      if now() - since < INTRO_START_S then again()
+      else introDone(l, videoId, "did not start (" .. path .. ")", active) end
+      return
+    end
+    if not status or status == 804 then   -- no answer, or busy
+      if now() - seen.at < 20 then again() else introDone(l, videoId, "can't be followed", false) end
+      return
+    end
+    -- Gone. Where had it got to? Near its end it is over, before that somebody stopped it.
+    local at = seen.pos + (seen.paused and 0 or (now() - seen.at) * 1000)
+    if seen.dur <= 0 or at >= seen.dur - 2500 then
+      introDone(l, videoId, "is over", active)
+    else
+      introCancelled(l, active and "replaced by another video" or "was stopped")
+    end
+  end, { allowStatus = { [804] = true, [806] = true }, quiet = true })
+end
+
+local function playIntro(l, videoId, path)
+  logInfo("Playing the intro before '" .. l.title .. "'")
+  l.intro, intro.on = true, true
+  local url = "ZidooFileControl/openFile?videoplaymode=0&path=" .. urlEncode(path):gsub("%%2F", "/")
+  -- Whatever the answer, what counts is whether it plays.
+  Zidoo.get(url, function(_, err)
+    logDebug("openFile response: " .. tostring(err or "ok"))
+  end)
+  local since = now()
+  l.timer = setTimer(1000, function()
+    l.timer = nil
+    watchIntro(l, videoId, path, since, nil)
+  end)
+end
+
+local function startVideo(l, videoId)
+  local path = introPath()
+  local since = now() - lastPlaySentAt
+  local again = since < 8 or (videoId == lastPlayVideoId and since < PLAY_GUARD_S)
+  if path and not l.episode and not again then
+    playIntro(l, videoId, path)
+  else
+    sendPlay(l, videoId)
+  end
+end
+
+-------------------------------------------------------------------------------
+-- Which file is the movie? The Zidoo can hold several files for one movie, in an
+-- order that changes, and other movies it took for this one. The name decides.
+-- (The poster display has the same rules, in lobby.py.)
+-------------------------------------------------------------------------------
+
+local FileFit = { tags = {}, small = {} }
+for w in ("2160p 1080p 1080i 720p 480p 576p 4k uhd bluray blu bdrip brrip bdremux remux web webrip webdl hdtv dvdrip "
+  .. "dvd hdrip hybrid proper repack remastered x264 x265 h264 h265 hevc xvid cam hdcam telesync"):gmatch("%S+") do
+  FileFit.tags[w] = true
+end
+for w in ("the a an and"):gmatch("%S+") do FileFit.small[w] = true end
+
+function FileFit.words(text)
+  local out, has = {}, {}
+  text = tostring(text or ""):gsub("\194\178", "2"):gsub("\194\179", "3"):gsub("\226\128\153", ""):gsub("'", ""):lower()
+  for w in text:gmatch("[%w]+") do table.insert(out, w) has[w] = true end
+  return out, has
+end
+
+function FileFit.score(fileName, title, year)
+  local want, wanted = {}, {}
+  for _, w in ipairs((FileFit.words(title))) do
+    if not FileFit.small[w] then table.insert(want, w) wanted[w] = true end
+  end
+  local name, has = FileFit.words((tostring(fileName or ""):gsub("%.%w%w%w?%w?$", "")))
+  local head, others, ended, yearSeen, yearFits = {}, 0, false, false, false
+  year = tonumber(year) or 0
+  for i, w in ipairs(name) do
+    local y = i > 1 and not wanted[w] and (w:match("^19%d%d$") or w:match("^20%d%d$"))
+    if y then
+      yearSeen = true
+      if math.abs(tonumber(y) - year) <= 1 then yearFits = true end
+    end
+    if i > 1 and (y or FileFit.tags[w]) then ended = true end
+    if not ended then
+      head[w] = true   -- the title as the file has it
+      if not wanted[w] and not FileFit.small[w] and w ~= "marvels" then others = others + 1 end
+    end
+  end
+  local found = 0
+  for _, w in ipairs(want) do if head[w] then found = found + 1 end end
+  local score = #want > 0 and 100 * found / #want or 0
+  score = score - math.min(15, 3 * others)
+  if yearSeen and year > 0 then score = score + (yearFits and 40 or -40) end
+  if has["2160p"] or has["4k"] or has["uhd"] then score = score + 20
+  elseif has["1080p"] or has["1080i"] then score = score + 10
+  elseif has["720p"] then score = score + 5 end
+  if has["cam"] or has["hdcam"] or has["telesync"] then score = score - 15 end
+  return score
+end
+
+-- Resolve a poster-wall id to the video to play: the best of the movie's own
+-- files (type 0), else the id.
 attemptPlay = function(l)
   if launch ~= l then return end
   l.attempts = l.attempts + 1
@@ -1582,13 +1744,33 @@ attemptPlay = function(l)
   Zidoo.get("ZidooPoster/getCollection?id=" .. l.id, function(data, err)
     if launch ~= l then return end
     if not data then retryLater(l, err) return end
-    local videoId = l.id
+    -- Only a file that names this movie as its parent is its own.
+    local videoId, first, others = nil, nil, false
+    local best, bestName, own = nil, nil, 0
     for _, raw in ipairs(rawList(data)) do
-      if tonumber(raw.type) == 0 and tonumber(raw.aggregationId) then
-        videoId = tonumber(raw.aggregationId)
-        break
+      local file = tonumber(raw.type) == 0 and tonumber(raw.aggregationId)
+      if file then
+        local parent = tonumber(raw.parentId)
+        if parent == l.id then
+          local score = FileFit.score(raw.name, data.name or l.title, data.year)
+          own = own + 1
+          if not best or score > best or (score == best and file < videoId) then
+            best, videoId, bestName = score, file, raw.name
+          end
+        end
+        first = first or file
+        if parent and parent > 0 then others = true end
       end
     end
+    if own > 1 then logInfo("'" .. l.title .. "' has " .. own .. " files; choosing " .. tostring(bestName)) end
+    if not videoId and others then
+      logInfo("The Zidoo listed no file of its own for '" .. l.title .. "'; not playing another movie instead")
+      notifyUser(l.navId, "Zidoo", "Couldn't tell which file is " .. l.title)
+      clearLaunch()
+      return
+    end
+    videoId = videoId or first or l.id
+    l.episode = tonumber(data.type) == 5 or l.episode
 
     local busy = player.state == "playing" or player.state == "paused"
     if busy and prop("Stop Current Movie Before Starting Another", "ON") == "ON" then
@@ -1596,21 +1778,25 @@ attemptPlay = function(l)
       Zidoo.sendKey("Key.MediaStop")
       l.timer = setTimer(propNum("Wait After Stop (seconds)", 3) * 1000, function()
         l.timer = nil
-        if launch == l then sendPlay(l, videoId) end
+        if launch == l then startVideo(l, videoId) end
       end)
       return
     end
-    sendPlay(l, videoId)
+    startVideo(l, videoId)
   end)
 end
 
-function StartLibraryPlay(id, roomId, navId)
+function StartLibraryPlay(id, roomId, navId, knownTitle)
   id = tonumber(tostring(id or ""):match("(%d+)"))
   if not id then return end
   roomId = tonumber(roomId)
   local it = Library.find(id)
-  local title = it and it.name or ("item " .. id)
+  local title = it and it.name or knownTitle or ("item " .. id)
   if it and it.playId then id = it.playId end
+  if launch and launch.intro and launch.id == id then
+    logInfo("'" .. title .. "' is already on its way, after the intro")
+    return
+  end
 
   clearLaunch()
   offTimer = cancelTimer(offTimer)
@@ -2014,6 +2200,150 @@ function ExecuteCommand(strCommand, tParams)
   end
 end
 
+-------------------------------------------------------------------------------
+-- Poster display (optional, off by default)
+--
+-- The Zidoo poster display (github.com/Dillonmartine/ZidooPosterV2) lets people
+-- pick a movie on their phone. When "Poster Display Requests" is ON this driver
+-- listens for that one command and starts the movie like a tap in Navigator:
+-- room on, Zidoo selected, played once. "Movie Requested From Phone" fires first,
+-- for lights and scenes.
+--
+--   GET /play?id=123&title=Alien     start a movie
+--   GET /ping                        connection test
+-- Both need the header  X-Poster-Key: <Poster Display Key>
+-------------------------------------------------------------------------------
+
+local Poster = { buffers = {}, port = nil, wrong = 0, lockedUntil = 0, lastId = nil, lastAt = -1000 }
+local POSTER_MAX_REQUEST = 4096
+local POSTER_WRONG_KEYS, POSTER_LOCK_S = 10, 60
+
+local function posterStatus(text) updateProperty("Poster Display Status", text) end
+
+local function newPosterKey()
+  local ok, id = pcall(function() return C4:UUID("Random") end)
+  local key = ok and type(id) == "string" and id:gsub("[^%w]", ""):lower():sub(1, 20) or ""
+  if #key < 20 then
+    math.randomseed(os.time() + (tonumber(C4:GetDeviceID()) or 0) * 7919)
+    local chars = "abcdefghijkmnpqrstuvwxyz23456789"
+    key = ""
+    for _ = 1, 20 do
+      local n = math.random(#chars)
+      key = key .. chars:sub(n, n)
+    end
+  end
+  if Properties then Properties["Poster Display Key"] = key end
+  updateProperty("Poster Display Key", key)
+end
+
+local POSTER_REASON = { [200] = "OK", [400] = "Bad Request", [401] = "Unauthorized", [404] = "Not Found",
+  [409] = "Conflict", [429] = "Too Many Requests" }
+
+-- Answers {"field":"text"} and hangs up once it has had time to leave.
+local function posterReply(handle, code, field, text)
+  text = tostring(text):gsub('[%c"\\]', function(c) return string.format("\\u%04x", c:byte()) end)
+  local body = '{"' .. field .. '":"' .. text .. '"}'
+  C4:ServerSend(handle, "HTTP/1.1 " .. code .. " " .. (POSTER_REASON[code] or "Error")
+    .. "\r\nContent-Type: application/json\r\nContent-Length: " .. #body .. "\r\nConnection: close\r\n\r\n" .. body)
+  setTimer(500, function() pcall(function() C4:ServerCloseClient(handle) end) end)
+end
+
+local function urlDecode(s)
+  return (s:gsub("+", " "):gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end))
+end
+
+local function posterRequest(handle, text)
+  local method, target = text:match("^(%u+) (%S+) HTTP/1%.%d\r\n")
+  if method ~= "GET" then return posterReply(handle, 400, "error", "Unusable request") end
+  if now() < Poster.lockedUntil then return posterReply(handle, 429, "error", "Too many wrong keys. Wait a minute.") end
+
+  local given
+  for name, value in text:gmatch("\r\n([%w%-]+):[ \t]*([^\r\n]*)") do
+    if name:lower() == "x-poster-key" then given = value end
+  end
+  local key = prop("Poster Display Key", "")
+  if key == "" or given ~= key then
+    Poster.wrong = Poster.wrong + 1
+    if Poster.wrong >= POSTER_WRONG_KEYS then
+      Poster.wrong, Poster.lockedUntil = 0, now() + POSTER_LOCK_S
+    end
+    logInfo("Refused a poster display request with a wrong key")
+    return posterReply(handle, 401, "error", "Wrong key")
+  end
+  Poster.wrong = 0
+
+  local path, query = target:match("^([^?]*)%??(.*)$")
+  if path == "/ping" then
+    posterStatus("Connected")
+    return posterReply(handle, 200, "driver", DRIVER_VERSION)
+  elseif path ~= "/play" then
+    return posterReply(handle, 404, "error", "Not found")
+  end
+
+  local args = {}
+  for k, v in query:gmatch("([^&=]+)=([^&]*)") do args[k] = urlDecode(v) end
+  if not tostring(args.id or ""):match("^%d+$") then
+    return posterReply(handle, 400, "error", "Unusable movie id")
+  end
+  local room = tonumber(tostring(prop("Poster Display Room", "")):match("%d+"))
+  if not room then
+    return posterReply(handle, 409, "error", "Choose the Poster Display Room in the Zidoo Movies driver in Composer.")
+  end
+  -- Answer first: starting a movie can keep the driver busy for a moment.
+  posterReply(handle, 200, "start", "control4")
+  if args.id == Poster.lastId and now() - Poster.lastAt < PLAY_GUARD_S then
+    logDebug("Ignoring a repeated phone request for " .. args.id)
+    return
+  end
+  Poster.lastId, Poster.lastAt = args.id, now()
+  local title = (args.title or ""):gsub("%c", " "):sub(1, 120)
+  posterStatus("Requested: " .. (title ~= "" and title or args.id))
+  fireEvent("Movie Requested From Phone")
+  StartLibraryPlay(args.id, room, nil, title ~= "" and title or nil)
+end
+
+function OnServerDataIn(handle, data)
+  local text = (Poster.buffers[handle] or "") .. (data or "")
+  if #text > POSTER_MAX_REQUEST then
+    Poster.buffers[handle] = nil
+    posterReply(handle, 400, "error", "Request too long")
+    return
+  end
+  if not text:find("\r\n\r\n", 1, true) then
+    Poster.buffers[handle] = text   -- the rest is still on its way
+    return
+  end
+  Poster.buffers[handle] = nil
+  local ok, err = pcall(posterRequest, handle, text)
+  if not ok then logInfo("Poster display request failed: " .. tostring(err)) end
+end
+
+function OnServerConnectionStatusChanged(handle, port, status)
+  if status ~= "ONLINE" then Poster.buffers[handle] = nil end
+end
+
+function OnServerStatusChanged(port, status)
+  if status == "ONLINE" then posterStatus("Listening on port " .. tostring(port))
+  elseif Poster.port then posterStatus("Not listening (" .. tostring(status) .. ")") end
+end
+
+-- Opens or closes the listener to match the properties.
+local function setupPoster()
+  if Poster.port then
+    local old = Poster.port
+    Poster.port, Poster.buffers = nil, {}
+    pcall(function() C4:DestroyServer(old) end)
+  end
+  if prop("Poster Display Requests", "OFF") ~= "ON" then
+    posterStatus("Off")
+    return
+  end
+  if prop("Poster Display Key", "") == "" then newPosterKey() end
+  Poster.port = propNum("Poster Display Port", 8377)
+  posterStatus("Opening port " .. Poster.port)
+  C4:CreateServer(Poster.port)
+end
+
 function OnPropertyChanged(strProperty)
   if strProperty == "IP Address" or strProperty == "API Port" or strProperty == "API Key (PSK)" then
     Library.clear()
@@ -2026,6 +2356,9 @@ function OnPropertyChanged(strProperty)
     setupWol()
   elseif strProperty == "Hide Virtual Switcher" then
     hideSwitcher()
+  elseif strProperty == "Poster Display Requests" or strProperty == "Poster Display Port"
+    or strProperty == "Poster Display Key" then
+    setupPoster()
   end
 end
 
@@ -2046,6 +2379,7 @@ function OnDriverLateInit()
   setupWol()
   hideSwitcher()
   hideTimer = setTimer(10 * 60 * 1000, hideSwitcher, true)
+  setupPoster()
 end
 
 function OnDriverDestroyed()
@@ -2053,4 +2387,5 @@ function OnDriverDestroyed()
   hideTimer = cancelTimer(hideTimer)
   stopRepeat()
   clearLaunch()
+  if Poster.port then pcall(function() C4:DestroyServer(Poster.port) end) end
 end

@@ -6,8 +6,8 @@
   <name>Zidoo Movies</name>
   <model>Zidoo Movies (IP)</model>
   <created>12/01/2026 12:00 PM</created>
-  <modified>12/01/2026 12:00 PM</modified>
-  <version>119</version>
+  <modified>12/25/2026 3:15 PM</modified>
+  <version>124</version>
   <control>lua_gen</control>
   <controlmethod>ip</controlmethod>
   <driver>DriverWorks</driver>
@@ -711,6 +711,7 @@
       <event><id>3</id><name>Playback Paused</name><description>Video was paused</description></event>
       <event><id>4</id><name>Playback Resumed</name><description>Video resumed after a pause</description></event>
       <event><id>5</id><name>Playback Stopped</name><description>Video stopped or ended</description></event>
+      <event><id>6</id><name>Movie Requested From Phone</name><description>Someone picked a movie on the poster display's phone page; fires before the room turns on</description></event>
     </events>
 
     <properties>
@@ -861,6 +862,17 @@
         <default>3</default>
       </property>
       <property>
+        <name>Cinema Intro</name>
+        <type>LIST</type>
+        <default>OFF</default>
+        <items><item>OFF</item><item>ON</item></items>
+      </property>
+      <property>
+        <name>Cinema Intro File</name>
+        <type>STRING</type>
+        <default></default>
+      </property>
+      <property>
         <name>Library Cache (minutes)</name>
         <type>RANGED_INTEGER</type>
         <minimum>0</minimum>
@@ -901,6 +913,38 @@
         <type>LIST</type>
         <default>ON</default>
         <items><item>ON</item><item>OFF</item></items>
+      </property>
+      <property>
+        <name>Poster Display Requests</name>
+        <type>LIST</type>
+        <default>OFF</default>
+        <items><item>OFF</item><item>ON</item></items>
+      </property>
+      <property>
+        <name>Poster Display Status</name>
+        <type>STRING</type>
+        <readonly>true</readonly>
+        <default>Off</default>
+      </property>
+      <property>
+        <name>Poster Display Room</name>
+        <type>DEVICE_SELECTOR</type>
+        <items><item>roomdevice.c4i</item></items>
+        <multiselect>false</multiselect>
+        <readonly>false</readonly>
+        <default></default>
+      </property>
+      <property>
+        <name>Poster Display Key</name>
+        <type>STRING</type>
+        <default></default>
+      </property>
+      <property>
+        <name>Poster Display Port</name>
+        <type>RANGED_INTEGER</type>
+        <minimum>1024</minimum>
+        <maximum>65535</maximum>
+        <default>8377</default>
       </property>
       <property>
         <name>Debug Mode</name>

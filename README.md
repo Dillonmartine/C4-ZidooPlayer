@@ -19,7 +19,8 @@ Talks to the Zidoo's local HTTP API (port 9529), the same API the Zidoo Controll
 - **Zidoo as a Watch source** (Media Player): D-pad with hold-to-repeat, OK, Back, Menu, Info, Home, numbers, colour keys, transport
 - **Power**: never presses the Zidoo's power *toggle* blindly. Wakes it with Wake-on-LAN only if it doesn't answer (MAC learned automatically). Default *Never (Wake Only)* mode never puts it to sleep.
 - **Customisable**: tab order, hide TV Shows, choose the More lists, sort order, turn Details off, what the phone shows after selecting a movie
-- **Programming**: events for Movie Selected, Playback Started / Paused / Resumed / Stopped; commands Play Library Item By ID and Send Zidoo Key
+- **Poster display** (optional, off by default): movies picked on a phone through the [Zidoo poster display](https://github.com/Dillonmartine/ZidooPosterV2) start like any other, with the room turned on first
+- **Programming**: events for Movie Selected, Movie Requested From Phone, Playback Started / Paused / Resumed / Stopped; commands Play Library Item By ID and Send Zidoo Key
 
 ## Install
 
@@ -34,6 +35,23 @@ Talks to the Zidoo's local HTTP API (port 9529), the same API the Zidoo Controll
 Navigators load posters directly from the Zidoo, so touchscreens, phones and Halos must be able to reach it on port 9529.
 
 The full property reference is on the driver's Documentation tab in Composer ([src/www/documentation.html](src/www/documentation.html)).
+
+## Cinema intro (optional)
+
+Plays one video of your own, such as a theater intro, before each movie started from this driver or from the poster display. Movies started on the Zidoo's own screen, and TV episodes, play without it.
+
+1. Play the intro once from the Zidoo's file browser and open `http://<zidoo-ip>:9529/VideoPlay/getPlayStatus`.
+2. Copy its `path` into **Cinema Intro File** and set **Cinema Intro** to ON.
+
+The intro plays after the room-on delay. Stopping it cancels the movie; skipping to its end starts the movie. If it doesn't start within 15 seconds, the movie starts without it. *Playback Started* fires once, when the intro begins.
+
+## Poster display (optional)
+
+1. In the driver's properties set **Poster Display Requests** to ON and choose the **Poster Display Room**.
+2. Copy the **Poster Display Key** (the driver makes one).
+3. On the poster display's `/config` page, turn on *Start movies through Control4* and enter this controller's address and the key.
+
+The driver then listens on **Poster Display Port** (8377) for one command: play this movie. **Movie Requested From Phone** fires just before the room turns on, for lights and scenes.
 
 ## Details on the Halo
 

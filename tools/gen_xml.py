@@ -11,7 +11,8 @@ import os
 NS = "zidoo_movies"  # must match the .c4z filename
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 OUT = os.path.join(ROOT, "src", "driver.xml")
-VERSION = 119
+VERSION = 124
+MODIFIED = "12/25/2026 3:15 PM"  # change together with VERSION
 
 ICON_SIZES = (20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 300)
 
@@ -211,6 +212,17 @@ def p_str(name, default="", readonly=False, password=False):
       </property>"""
 
 
+def p_room(name):
+    return f"""      <property>
+        <name>{name}</name>
+        <type>DEVICE_SELECTOR</type>
+        <items><item>roomdevice.c4i</item></items>
+        <multiselect>false</multiselect>
+        <readonly>false</readonly>
+        <default></default>
+      </property>"""
+
+
 def p_range(name, lo, hi, default):
     return f"""      <property>
         <name>{name}</name>
@@ -246,6 +258,8 @@ PROPERTIES = "\n".join([
     p_list("After Selecting a Movie", ["Show Now Playing", "Stay on Posters", "Room Home (Experimental)"], "Show Now Playing"),
     p_list("Stop Current Movie Before Starting Another", ["ON", "OFF"], "ON"),
     p_range("Wait After Stop (seconds)", 1, 15, 3),
+    p_list("Cinema Intro", ["OFF", "ON"], "OFF"),
+    p_str("Cinema Intro File"),
     p_range("Library Cache (minutes)", 0, 1440, 10),
     p_range("Status Poll (seconds)", 2, 60, 5),
     p_str("MAC Address (Wake On LAN)"),
@@ -253,6 +267,11 @@ PROPERTIES = "\n".join([
     p_list("Power Off Mode", ["Never (Wake Only)", "Standby", "Power Off"], "Never (Wake Only)"),
     p_list("Stop Playback When Room Turns Off", ["OFF", "ON"], "OFF"),
     p_list("Hide Virtual Switcher", ["ON", "OFF"], "ON"),
+    p_list("Poster Display Requests", ["OFF", "ON"], "OFF"),
+    p_str("Poster Display Status", "Off", readonly=True),
+    p_room("Poster Display Room"),
+    p_str("Poster Display Key"),
+    p_range("Poster Display Port", 1024, 65535, 8377),
     p_list("Debug Mode", ["OFF", "ON"], "OFF"),
 ])
 
@@ -341,7 +360,7 @@ XML = f"""<?xml version="1.0" encoding="UTF-8"?>
   <name>Zidoo Movies</name>
   <model>Zidoo Movies (IP)</model>
   <created>12/01/2026 12:00 PM</created>
-  <modified>12/01/2026 12:00 PM</modified>
+  <modified>{MODIFIED}</modified>
   <version>{VERSION}</version>
   <control>lua_gen</control>
   <controlmethod>ip</controlmethod>
@@ -526,6 +545,7 @@ XML = f"""<?xml version="1.0" encoding="UTF-8"?>
       <event><id>3</id><name>Playback Paused</name><description>Video was paused</description></event>
       <event><id>4</id><name>Playback Resumed</name><description>Video resumed after a pause</description></event>
       <event><id>5</id><name>Playback Stopped</name><description>Video stopped or ended</description></event>
+      <event><id>6</id><name>Movie Requested From Phone</name><description>Someone picked a movie on the poster display's phone page; fires before the room turns on</description></event>
     </events>
 
     <properties>
